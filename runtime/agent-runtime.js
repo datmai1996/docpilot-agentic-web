@@ -17,6 +17,7 @@ import {
   runDemoResponseDrafter
 } from "./llm-client.js";
 import { PeerAgentLoader } from "./peer-loader.js";
+import { EMBEDDED_MANIFEST, EMBEDDED_NETWORK } from "./embedded-manifest.js";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,24 +56,54 @@ export class DocPilotRuntime {
   }
 
   async init() {
-    this.emitTrace({ type: "runtime_init", detail: `Fetching ${this.manifestUrl}` });
-    const manifestRes = await fetch(this.manifestUrl, { credentials: "omit" });
-    if (!manifestRes.ok) {
-      throw new Error(`Could not load agent-manifest.json (HTTP ${manifestRes.status})`);
+    const resolvedManifestUrl =
+      this.manifestUrl === "./agent-manifest.json"
+        ? new URL("../agent-manifest.json", import.meta.url).toString()
+        : new URL(this.manifestUrl, window.location.href).toString();
+
+    this.emitTrace({ type: "runtime_init", detail: `Fetching ${resolvedManifestUrl}` });
+
+    let loadedFromFallback = false;
+    try {
+      const manifestRes = await fetch(resolvedManifestUrl, { credentials: "omit", cache: "no-cache" });
+      if (!manifestRes.ok) {
+        throw new Error(`HTTP ${manifestRes.status}`);
+      }
+      this.manifest = await manifestRes.json();
+    } catch (fetchErr) {
+      loadedFromFallback = true;
+      this.manifest = JSON.parse(JSON.stringify(EMBEDDED_MANIFEST));
+      this.emitTrace({
+        type: "manifest_fallback",
+        detail: `Loaded bundled canonical manifest (${fetchErr?.message || "offline"})`
+      });
     }
-    this.manifest = await manifestRes.json();
+
     this.manifestReport = validateAgentManifest(this.manifest);
     if (!this.manifestReport.valid) {
       throw new Error(`Manifest validation failed: ${this.manifestReport.errors.map((e) => e.message).join("; ")}`);
     }
 
     const primaryNet = this.manifest.networks[0];
-    const networkUrl = new URL(primaryNet.hocon, new URL(this.manifestUrl, window.location.href)).toString();
-    const netRes = await fetch(networkUrl, { credentials: "omit" });
-    if (!netRes.ok) {
-      throw new Error(`Could not load network definition at ${networkUrl} (HTTP ${netRes.status})`);
+    const networkUrl = new URL(primaryNet.hocon, resolvedManifestUrl).toString();
+    try {
+      if (loadedFromFallback) {
+        this.network = JSON.parse(JSON.stringify(EMBEDDED_NETWORK));
+      } else {
+        const netRes = await fetch(networkUrl, { credentials: "omit", cache: "no-cache" });
+        if (!netRes.ok) {
+          throw new Error(`HTTP ${netRes.status}`);
+        }
+        this.network = await netRes.json();
+      }
+    } catch (netErr) {
+      this.network = JSON.parse(JSON.stringify(EMBEDDED_NETWORK));
+      this.emitTrace({
+        type: "network_fallback",
+        detail: `Loaded bundled canonical network (${netErr?.message || "offline"})`
+      });
     }
-    this.network = await netRes.json();
+
     this.networkReport = validateAgentNetwork(this.network, primaryNet.front_man);
     if (!this.networkReport.valid) {
       throw new Error(`Network validation failed: ${this.networkReport.errors.map((e) => e.message).join("; ")}`);
