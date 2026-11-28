@@ -1,0 +1,19 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "docpilot_network",
+      "front_man": "docpilot_orchestrator",
+      "aliases": [
+        "docpilot_network",
+        "docpilot_orchestrator",
+        "docpilot"
+      ],
+      "url": "docpilot_network"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

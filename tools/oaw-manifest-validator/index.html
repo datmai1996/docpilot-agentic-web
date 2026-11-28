@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Agentic Web (OAW) Manifest &amp; Network Validator — Community Tool</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --border: #263349;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      padding: 24px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .sub { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    input, textarea {
+      width: 100%;
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.5px;
+    }
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #1e293b; border: 1px solid var(--border); }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pass { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+    .fail { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+    .warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .check-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .check-item:last-child { border-bottom: none; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+      <div>
+        <h1>Open Agentic Web Manifest &amp; Network Validator</h1>
+        <p class="sub">Zero-dependency community micro-library &amp; interactive widget for MVP Profile 0.3 compliance checks.</p>
+      </div>
+      <a href="../../index.html" style="color:#60a5fa; text-decoration:none; font-size:14px;">← Back to DocPilot AI</a>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="site-url" type="url" placeholder="https://example.org/agent-manifest.json" style="flex:1;" />
+        <button id="validate-url-btn" type="button">Fetch &amp; Validate Site URL</button>
+        <button id="load-local-btn" class="secondary" type="button">Validate DocPilot AI</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3 style="margin-top:0;">agent-manifest.json</h3>
+        <textarea id="manifest-input" rows="14" placeholder="Paste agent-manifest.json here…"></textarea>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">*.network.json (Portable Graph)</h3>
+        <textarea id="network-input" rows="14" placeholder="Paste resolved .network.json here…"></textarea>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:18px;">
+      <button id="validate-json-btn" type="button">Validate Pasted JSON</button>
+      <span id="overall-badge" class="badge pass" style="display:none;"></span>
+    </div>
+
+    <div id="report-output" class="card" style="display:none;"></div>
+  </div>
+
+  <script type="module">
+    import { validateAgentManifest, validateAgentNetwork, validateAgentSiteUrl } from "./oaw-validator.js";
+
+    const siteUrlInput = document.getElementById("site-url");
+    const manifestInput = document.getElementById("manifest-input");
+    const networkInput = document.getElementById("network-input");
+    const reportOutput = document.getElementById("report-output");
+    const overallBadge = document.getElementById("overall-badge");
+
+    function renderReport(title, mReport, nReport) {
+      const valid = mReport.valid && (!nReport || nReport.valid);
+      overallBadge.style.display = "inline-block";
+      overallBadge.className = `badge ${valid ? "pass" : "fail"}`;
+      overallBadge.textContent = valid
+        ? `CONFORMING (${mReport.spec}) — Manifest ${mReport.score}%${nReport ? ` • Network ${nReport.score}%` : ""}`
+        : `NON-CONFORMING — ${mReport.errors.length + (nReport?.errors?.length || 0)} error(s)`;
+
+      const renderSection = (label, r) => `
+        <h3 style="margin:12px 0 8px;">${label} — <span class="badge ${r.valid ? "pass" : "fail"}">${r.valid ? "PASS" : "FAIL"} (${r.score}%)</span></h3>
+        <div>
+          ${r.checks
+            .map(
+              (c) => `
+            <div class="check-item">
+              <span>${c.passed ? "✅" : "❌"} <strong>${c.label}</strong></span>
+              <span style="color:#94a3b8;">${c.detail}</span>
+            </div>`
+            )
+            .join("")}
+        </div>
+        ${
+          r.errors.length
+            ? `<div style="margin-top:8px; color:#fca5a5; font-size:13px;"><strong>Errors:</strong> ${r.errors.map((e) => `[${e.code}] ${e.message}`).join(" | ")}</div>`
+            : ""
+        }
+      `;
+
+      reportOutput.style.display = "block";
+      reportOutput.innerHTML = `
+        <div style="font-size:13px; color:#94a3b8; margin-bottom:8px;">${title}</div>
+        ${renderSection("Manifest Checks", mReport)}
+        ${nReport ? renderSection("Network Graph Checks", nReport) : ""}
+      `;
+    }
+
+    async function validateLocalDocPilot() {
+      const url = new URL("../../agent-manifest.json", window.location.href).toString();
+      siteUrlInput.value = url;
+      const res = await validateAgentSiteUrl(url);
+      manifestInput.value = JSON.stringify(res.manifest, null, 2);
+      if (res.networkReports[0]) {
+        const netRes = await fetch(res.networkReports[0].url);
+        networkInput.value = JSON.stringify(await netRes.json(), null, 2);
+      }
+      renderReport(`Live URL audit: ${res.manifestUrl}`, res.manifestReport, res.networkReports[0] || null);
+    }
+
+    document.getElementById("load-local-btn").addEventListener("click", validateLocalDocPilot);
+
+    document.getElementById("validate-url-btn").addEventListener("click", async () => {
+      try {
+        const res = await validateAgentSiteUrl(siteUrlInput.value.trim());
+        manifestInput.value = JSON.stringify(res.manifest, null, 2);
+        renderReport(`Live URL audit: ${res.manifestUrl}`, res.manifestReport, res.networkReports[0] || null);
+      } catch (err) {
+        reportOutput.style.display = "block";
+        reportOutput.innerHTML = `<span class="badge fail">Fetch Error</span> ${err.message}`;
+      }
+    });
+
+    document.getElementById("validate-json-btn").addEventListener("click", () => {
+      try {
+        const m = JSON.parse(manifestInput.value);
+        const mReport = validateAgentManifest(m);
+        let nReport = null;
+        if (networkInput.value.trim()) {
+          const n = JSON.parse(networkInput.value);
+          nReport = validateAgentNetwork(n, m?.networks?.[0]?.front_man);
+        }
+        renderReport("Manual JSON Validation", mReport, nReport);
+      } catch (err) {
+        reportOutput.style.display = "block";
+        reportOutput.innerHTML = `<span class="badge fail">JSON Parse Error</span> ${err.message}`;
+      }
+    });
+
+    // Auto-validate DocPilot AI on open
+    validateLocalDocPilot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocPilot AI v0.4 — Judge-Ready Edition</title>
+  <meta name="description" content="DocPilot AI v0.4 (Judge-Ready Edition): Browser-native 3-Agent pipeline (Planner, Executor, Safety Auditor) with Interactive Enterprise Portal, HITL Safety Gate, and Exportable Audit Trail." />
+  <link rel="agent-manifest" href="./agent-manifest.json" type="application/json" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">DP</div>
+        <div>
+          <div class="brand-title">DocPilot AI <span class="pill pill-v04">v0.4 Judge-Ready</span></div>
+          <div class="brand-sub">Open Agentic Web • 100% Browser-Native 3-Agent Copilot</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="spec-status-pill" class="pill pill-neutral">Loading manifest…</span>
+        <span id="mode-pill" class="pill pill-demo">Demo Mode (Zero-Key)</span>
+        <button id="open-settings-btn" class="btn btn-secondary btn-sm" type="button">Inference / BYOK</button>
+        <a class="btn btn-outline btn-sm" href="./tools/oaw-manifest-validator/index.html" target="_blank" rel="noopener">Manifest Validator Tool ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- v0.4 Judge-Ready 3-Agent Pipeline UI (Planner -> Executor -> Safety Auditor) -->
+    <section class="v04-pipeline-banner" aria-label="DocPilot v0.4 3-Agent Pipeline">
+      <div class="v04-banner-top">
+        <div>
+          <div class="v04-eyebrow">DOCPILOT AI v0.4 • JUDGE-READY INTERACTIVE EDITION</div>
+          <h1>3-Agent Enterprise Document Automation with Human-in-the-Loop Safety</h1>
+          <p class="muted">
+            Zero backend, zero paid API keys required. Test the live sequential <strong>Planner → Executor → Safety Auditor</strong> pipeline in 10 seconds using the 1-click demos below.
+          </p>
+        </div>
+        <div class="v04-demo-controls">
+          <button id="demo-clean-btn" class="btn btn-success btn-lg" type="button">
+            ▶ Demo A: Clean Invoice
+          </button>
+          <button id="demo-anomaly-btn" class="btn btn-warning btn-lg" type="button">
+            ⚠ Demo B: Anomaly Catch
+          </button>
+          <button id="demo-reset-btn" class="btn btn-outline btn-sm" type="button">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <div class="v04-stepper" id="v04-pipeline-stepper">
+        <div class="v04-stage-card idle" data-v04-stage="planner">
+          <div class="v04-stage-head">
+            <span class="v04-role-tag">1. Planner</span>
+            <div class="v04-stage-badges">
+              <span class="pill pill-neutral" data-v04-status>Idle</span>
+              <span class="confidence-badge hidden" data-v04-confidence>--%</span>
+            </div>
+          </div>
+          <div class="v04-stage-step" data-v04-step>Waiting for document input</div>
+          <div class="v04-progress-row">
+            <div class="v04-progress-track"><div class="v04-progress-fill" data-v04-progress-fill style="width:0%"></div></div>
+            <span class="v04-progress-pct" data-v04-progress-pct>0%</span>
+          </div>
+        </div>
+
+        <div class="v04-stepper-arrow" aria-hidden="true">→</div>
+
+        <div class="v04-stage-card idle" data-v04-stage="executor">
+          <div class="v04-stage-head">
+            <span class="v04-role-tag">2. Executor</span>
+            <div class="v04-stage-badges">
+              <span class="pill pill-neutral" data-v04-status>Idle</span>
+              <span class="confidence-badge hidden" data-v04-confidence>--%</span>
+            </div>
+          </div>
+          <div class="v04-stage-step" data-v04-step>0 / 9 DOM fields filled</div>
+          <div class="v04-progress-row">
+            <div class="v04-progress-track"><div class="v04-progress-fill" data-v04-progress-fill style="width:0%"></div></div>
+            <span class="v04-progress-pct" data-v04-progress-pct>0%</span>
+          </div>
+        </div>
+
+        <div class="v04-stepper-arrow" aria-hidden="true">→</div>
+
+        <div class="v04-stage-card idle" data-v04-stage="auditor">
+          <div class="v04-stage-head">
+            <span class="v04-role-tag">3. Safety Auditor</span>
+            <div class="v04-stage-badges">
+              <span class="pill pill-neutral" data-v04-status>Idle</span>
+              <span class="confidence-badge hidden" data-v04-confidence>--%</span>
+            </div>
+          </div>
+          <div class="v04-stage-step" data-v04-step>Math, Tax ID &amp; HITL Gate ready</div>
+          <div class="v04-progress-row">
+            <div class="v04-progress-track"><div class="v04-progress-fill" data-v04-progress-fill style="width:0%"></div></div>
+            <span class="v04-progress-pct" data-v04-progress-pct>0%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- v0.4 Interactive Mock Portal + Exportable Audit Trail -->
+    <section class="v04-portal-grid" aria-label="Interactive Enterprise Portal and Audit Trail">
+      <!-- Left: Embedded Mock Enterprise Invoice Portal -->
+      <div class="panel v04-portal-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Interactive Mock Enterprise Invoice Portal</h2>
+            <p class="panel-sub">Live DOM form target — Executor highlights &amp; fills fields; Safety Auditor guards Submit.</p>
+          </div>
+          <span id="portal-status-badge" class="pill pill-neutral">Ready for Demo</span>
+        </div>
+
+        <div class="source-invoice-box">
+          <div class="kv-label">Incoming Source Document</div>
+          <pre id="portal-source-preview" class="source-invoice-pre">Click Demo A (Clean Invoice) or Demo B (Anomaly Catch) to run the 3-agent browser-native pipeline.</pre>
+        </div>
+
+        <form id="mock-portal-form" class="portal-form" novalidate>
+          <div class="portal-form-grid">
+            <div class="portal-field">
+              <label class="field-label" for="portal-invoice-number">Invoice Number</label>
+              <input id="portal-invoice-number" type="text" placeholder="INV-2026-XXXX" />
+              <div id="portal-invoice-number-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-vendor-name">Vendor Name</label>
+              <input id="portal-vendor-name" type="text" placeholder="Vendor Legal Entity" />
+              <div id="portal-vendor-name-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-tax-id">Vendor Tax / VAT ID</label>
+              <input id="portal-tax-id" type="text" placeholder="e.g. DE298412055" />
+              <div id="portal-tax-id-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-cost-center">Cost Center</label>
+              <input id="portal-cost-center" type="text" placeholder="CC-XXXX" />
+              <div id="portal-cost-center-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-invoice-date">Invoice Date</label>
+              <input id="portal-invoice-date" type="text" placeholder="YYYY-MM-DD" />
+              <div id="portal-invoice-date-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-due-date">Due Date</label>
+              <input id="portal-due-date" type="text" placeholder="YYYY-MM-DD" />
+              <div id="portal-due-date-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-subtotal">Subtotal (EUR)</label>
+              <input id="portal-subtotal" type="text" placeholder="0.00" />
+              <div id="portal-subtotal-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field">
+              <label class="field-label" for="portal-tax-amount">Tax Amount (EUR)</label>
+              <input id="portal-tax-amount" type="text" placeholder="0.00" />
+              <div id="portal-tax-amount-error" class="field-error-msg hidden"></div>
+            </div>
+            <div class="portal-field portal-field-full">
+              <label class="field-label" for="portal-total-amount">Total Amount Due (EUR)</label>
+              <input id="portal-total-amount" type="text" placeholder="0.00" />
+              <div id="portal-total-amount-error" class="field-error-msg hidden"></div>
+            </div>
+          </div>
+
+          <div id="portal-anomaly-banner" class="alert alert-error hidden" role="alert"></div>
+          <div id="portal-submit-receipt" class="alert alert-success hidden" role="status"></div>
+
+          <div class="portal-actions">
+            <button id="portal-submit-btn" class="btn btn-primary" type="submit" disabled>
+              Submit Invoice for Payment
+            </button>
+            <button id="portal-reaudit-btn" class="btn btn-warning hidden" type="button">
+              Re-Audit &amp; Continue
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Right: Exportable Audit Trail -->
+      <div class="panel v04-audit-panel">
+        <div class="panel-header">
+          <div>
+            <h2>Exportable Audit Trail</h2>
+            <p class="panel-sub">Immutable client-side log of every agent action, field mutation, and HITL decision.</p>
+          </div>
+          <div class="inline-actions">
+            <span id="audit-count-pill" class="pill pill-neutral">0 events</span>
+            <button id="export-audit-btn" class="btn btn-secondary btn-sm" type="button" disabled>
+              Export Audit JSON
+            </button>
+          </div>
+        </div>
+
+        <div class="audit-table-wrap">
+          <table class="audit-table" aria-label="Agent Audit Trail">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Agent</th>
+                <th>Action / Field</th>
+                <th>Detail</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="audit-trail-body">
+              <tr>
+                <td colspan="5" class="muted audit-empty">
+                  No agent events logged yet. Run Demo A or Demo B to generate a full auditable trace.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bureaucratic Document Multi-Agent Network Pipeline -->
+    <section class="pipeline-banner" aria-label="Multi-Agent Network Pipeline">
+      <div class="pipeline-header">
+        <div>
+          <h1>Automate Complex Bureaucratic Documents — Directly in Your Browser</h1>
+          <p class="muted">
+            Zero backend. Portable Neuro SAN JSON agent graph. Built for expats and everyday users to decode tax notices,
+            insurance denials, leases, and utility audits with full client-side privacy.
+          </p>
+        </div>
+        <div class="pipeline-meta">
+          <div class="meta-chip"><strong>Network:</strong> <code>docpilot_network</code></div>
+          <div class="meta-chip"><strong>Private Context:</strong> <code>sly_data: deny-by-default</code></div>
+        </div>
+      </div>
+
+      <div class="agent-grid" id="agent-pipeline-cards">
+        <div class="agent-card" data-agent="docpilot_orchestrator">
+          <div class="agent-card-top">
+            <span class="agent-badge">Front Agent</span>
+            <span class="status-dot idle" data-status-dot></span>
+          </div>
+          <div class="agent-name">Orchestrator</div>
+          <div class="agent-desc" data-agent-msg>Coordinates delegation &amp; site actions</div>
+        </div>
+        <div class="agent-arrow" aria-hidden="true">→</div>
+        <div class="agent-card" data-agent="extractor_agent">
+          <div class="agent-card-top">
+            <span class="agent-badge">Agent 1</span>
+            <span class="status-dot idle" data-status-dot></span>
+          </div>
+          <div class="agent-name">Extractor Agent</div>
+          <div class="agent-desc" data-agent-msg>Parses sender, refs, amounts &amp; deadlines</div>
+        </div>
+        <div class="agent-arrow" aria-hidden="true">→</div>
+        <div class="agent-card" data-agent="risk_analyzer_agent">
+          <div class="agent-card-top">
+            <span class="agent-badge">Agent 2</span>
+            <span class="status-dot idle" data-status-dot></span>
+          </div>
+          <div class="agent-name">Risk &amp; Clause Analyzer</div>
+          <div class="agent-desc" data-agent-msg>Flags penalties, traps &amp; urgency scores</div>
+        </div>
+        <div class="agent-arrow" aria-hidden="true">→</div>
+        <div class="agent-card" data-agent="response_drafter_agent">
+          <div class="agent-card-top">
+            <span class="agent-badge">Agent 3</span>
+            <span class="status-dot idle" data-status-dot></span>
+          </div>
+          <div class="agent-name">Response Drafter</div>
+          <div class="agent-desc" data-agent-msg>Generates formal multilingual replies</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Workspace Grid -->
+    <section class="workspace-grid">
+      <!-- Left Column: Input & Controls -->
+      <div class="panel input-panel">
+        <div class="panel-header">
+          <div>
+            <h2>1. Document Input</h2>
+            <p class="panel-sub">Load a realistic sample with 1 click or paste any bureaucratic letter.</p>
+          </div>
+        </div>
+
+        <div class="sample-pills" id="sample-pills" role="group" aria-label="Sample bureaucratic documents"></div>
+
+        <label class="field-label" for="document-input">Raw Document Text</label>
+        <textarea id="document-input" rows="13" spellcheck="false" placeholder="Paste your tax notice, insurance denial, rental renewal, or utility bill here…"></textarea>
+
+        <div class="controls-row">
+          <div class="control-group">
+            <label class="field-label" for="target-language">Draft Language</label>
+            <select id="target-language">
+              <option value="en">English (EN)</option>
+              <option value="de">Deutsch (DE)</option>
+              <option value="fr">Français (FR)</option>
+              <option value="es">Español (ES)</option>
+              <option value="nl">Nederlands (NL)</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label class="field-label" for="response-tone">Response Strategy</label>
+            <select id="response-tone">
+              <option value="formal_appeal">Formal Appeal / Objection</option>
+              <option value="extension_request">Deadline Extension &amp; Stay</option>
+              <option value="clarification_inquiry">Itemized Verification Request</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button id="run-pipeline-btn" class="btn btn-primary btn-lg" type="button">
+            Run 3-Agent Pipeline
+          </button>
+          <button id="export-case-btn" class="btn btn-secondary" type="button" disabled>
+            Export Case JSON
+          </button>
+        </div>
+        <div id="run-error-box" class="alert alert-error hidden" role="alert"></div>
+      </div>
+
+      <!-- Right Column: 3-Agent Results -->
+      <div class="results-column">
+        <!-- Panel 2: Extraction -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>2. Extracted Structured Fields</h2>
+              <p class="panel-sub">Populated via <code>extractor_agent</code> + site action <code>populate_extraction_panel</code></p>
+            </div>
+            <span id="extract-badge" class="pill pill-neutral">Waiting</span>
+          </div>
+          <div id="extraction-output" class="output-area empty-state">
+            Run the 3-agent pipeline to extract sender, reference numbers, amounts due, and critical deadlines.
+          </div>
+        </div>
+
+        <!-- Panel 3: Risk & Clause Analyzer -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>3. Risk &amp; Clause Audit</h2>
+              <p class="panel-sub">Populated via <code>risk_analyzer_agent</code> + site action <code>highlight_risk_clauses</code></p>
+            </div>
+            <span id="risk-badge" class="pill pill-neutral">Waiting</span>
+          </div>
+          <div id="risk-output" class="output-area empty-state">
+            Detected penalties, hidden auto-renewal traps, and statutory appeal windows will appear here.
+          </div>
+        </div>
+
+        <!-- Panel 4: Formal Response Drafter -->
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>4. Formal Multilingual Response Draft</h2>
+              <p class="panel-sub">Populated via <code>response_drafter_agent</code> + site action <code>populate_draft_response</code></p>
+            </div>
+            <div class="inline-actions">
+              <button id="copy-draft-btn" class="btn btn-secondary btn-xs" type="button" disabled>Copy Letter</button>
+              <button id="download-draft-btn" class="btn btn-outline btn-xs" type="button" disabled>Download .txt</button>
+            </div>
+          </div>
+          <div id="draft-output" class="output-area empty-state">
+            A ready-to-send formal appeal, extension request, or clarification letter will be drafted here.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Agentic Web Interop, Trace & Manifest Inspector -->
+    <section class="panel interop-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Open Agentic Web Runtime &amp; Interoperability Console</h2>
+          <p class="panel-sub">
+            Live MVP Profile 0.3 verification, observable execution trace, cross-site peer loader, and programmatic hooks (<code>window.OpenAgenticWeb</code>).
+          </p>
+        </div>
+        <div class="tab-bar" role="tablist">
+          <button class="tab-btn active" data-tab="trace" type="button" role="tab">Execution Trace</button>
+          <button class="tab-btn" data-tab="manifest" type="button" role="tab">Manifest &amp; Graph</button>
+          <button class="tab-btn" data-tab="peer" type="button" role="tab">Peer Discovery &amp; Hooks</button>
+        </div>
+      </div>
+
+      <div id="tab-trace" class="tab-content active">
+        <div id="trace-list" class="trace-list">
+          <div class="muted">Runtime events and site action dispatches will stream here.</div>
+        </div>
+      </div>
+
+      <div id="tab-manifest" class="tab-content">
+        <div class="split-code">
+          <div>
+            <div class="code-title">
+              <span><code>./agent-manifest.json</code></span>
+              <span id="manifest-score-badge" class="pill pill-success">Validating…</span>
+            </div>
+            <pre id="manifest-json-view" class="code-box"></pre>
+          </div>
+          <div>
+            <div class="code-title">
+              <span><code>./docpilot_network.network.json</code></span>
+              <span id="network-score-badge" class="pill pill-success">Validating…</span>
+            </div>
+            <pre id="network-json-view" class="code-box"></pre>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-peer" class="tab-content">
+        <div class="peer-grid">
+          <div class="subcard">
+            <h3>Load &amp; Validate External OAW Peer Network</h3>
+            <p class="muted">
+              Demonstrates MVP Profile 0.3 Section 3.2: resolves a peer's <code>agent-manifest.json</code>, enforces <code>peer_policy</code>,
+              triggers a mandatory user consent card, and strips <code>sly_data</code> by default.
+            </p>
+            <label class="field-label" for="peer-url-input">Peer Network URL</label>
+            <div class="inline-form">
+              <input id="peer-url-input" type="url" placeholder="https://peer.example/docpilot_network" />
+              <button id="load-peer-btn" class="btn btn-secondary" type="button">Inspect Peer</button>
+            </div>
+            <div id="peer-result-box" class="peer-result muted">Tip: Try testing with this site's own URL (<code>window.location.origin + "/docpilot_network"</code>) to preview the Consent Card flow.</div>
+          </div>
+
+          <div class="subcard">
+            <h3>External Agent Programmatic Hook</h3>
+            <p class="muted">
+              Any external agentic website or browser agent can discover and invoke DocPilot AI via <code>window.OpenAgenticWeb</code> or <code>postMessage</code>:
+            </p>
+            <pre class="code-box compact">// Discover manifest &amp; portable graph
+const manifest = window.OpenAgenticWeb.getManifest();
+
+// Invoke 3-agent pipeline programmatically
+const res = await window.OpenAgenticWeb.invoke({
+  documentText: "Finanzamt notice: EUR 1,480 due 2026-12-04...",
+  targetLanguage: "de",
+  responseTone: "formal_appeal"
+});</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>DocPilot AI — Open-Source MIT License • Built for the Cognizant Open Agentic Web Challenge</span>
+      <div class="footer-links">
+        <a href="./agent-manifest.json" target="_blank" rel="noopener">agent-manifest.json</a>
+        <a href="./docpilot_network.network.json" target="_blank" rel="noopener">docpilot_network.network.json</a>
+        <a href="./.well-known/nsdeploy.json" target="_blank" rel="noopener">.well-known/nsdeploy.json</a>
+        <a href="./tools/oaw-manifest-validator/index.html" target="_blank" rel="noopener">OAW Validator Widget</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- BYOK / Inference Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="settings-title">Pluggable Inference &amp; BYOK Settings</h3>
+        <button id="close-settings-btn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">
+          Per Open Agentic Web MVP Profile 0.3 Section 4, your API key stays exclusively in browser <code>localStorage</code>
+          and is sent only to your chosen router—never to manifests, traces, or peer sites.
+        </p>
+
+        <label class="field-label" for="inference-mode-select">Execution Mode</label>
+        <select id="inference-mode-select">
+          <option value="demo">Demo Mode (Zero-Key Built-In Deterministic Agents)</option>
+          <option value="byok">BYOK — Bring Your Own OpenAI-Compatible API Key</option>
+        </select>
+
+        <div id="byok-fields" class="byok-fields">
+          <label class="field-label" for="provider-preset-select">Provider Preset</label>
+          <select id="provider-preset-select">
+            <option value="openai">OpenAI (https://api.openai.com/v1)</option>
+            <option value="openrouter">OpenRouter (https://openrouter.ai/api/v1)</option>
+            <option value="otari">Mozilla Otari (https://api.otari.ai/api/v1)</option>
+            <option value="ollama">Local Ollama (http://localhost:11434/v1)</option>
+          </select>
+
+          <label class="field-label" for="byok-base-url">Router Base URL</label>
+          <input id="byok-base-url" type="url" value="https://api.openai.com/v1" />
+
+          <label class="field-label" for="byok-model">Model ID</label>
+          <input id="byok-model" type="text" value="gpt-4o-mini" />
+
+          <label class="field-label" for="byok-api-key">API Key (stored locally in browser)</label>
+          <input id="byok-api-key" type="password" placeholder="sk-..." autocomplete="off" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="clear-keys-btn" class="btn btn-outline btn-sm" type="button">Delete Stored Key</button>
+        <button id="save-settings-btn" class="btn btn-primary btn-sm" type="button">Save Profile</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Peer Cross-Origin Consent Card Modal (MVP Spec Section 3.2.4 & 5) -->
+  <div id="consent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="consent-title">Cross-Origin Peer Consent Card</h3>
+      </div>
+      <div class="modal-body" id="consent-body"></div>
+      <div class="modal-footer">
+        <button id="consent-deny-btn" class="btn btn-outline btn-sm" type="button">Decline</button>
+        <button id="consent-approve-btn" class="btn btn-primary btn-sm" type="button">Approve for This Session</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Human-in-the-Loop (HITL) Safety Gate Modal (v0.4) -->
+  <div id="hitl-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="hitl-title">
+    <div class="modal-card modal-card-hitl">
+      <div class="modal-header">
+        <h3 id="hitl-title">🛡 Human-in-the-Loop (HITL) Safety Gate</h3>
+        <span class="pill pill-warning">Approval Required</span>
+      </div>
+      <div class="modal-body" id="hitl-summary-body"></div>
+      <div class="modal-footer">
+        <button id="hitl-cancel-btn" class="btn btn-outline btn-sm" type="button">Cancel &amp; Review</button>
+        <button id="hitl-approve-btn" class="btn btn-success btn-sm" type="button">Approve &amp; Submit Invoice</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

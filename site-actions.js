@@ -1,0 +1,134 @@
+/**
+ * DocPilot AI — Registered Local Site Actions (Open Agentic Web MVP Profile 0.3)
+ * Each action declares name, purpose, JSON Schema, effect classification ('read' | 'write'),
+ * and a DOM handler executed by the browser runtime.
+ */
+
+export const SITE_ACTIONS = [
+  {
+    name: "get_active_document",
+    purpose: "Reads the currently loaded bureaucratic document text and drafting preferences from the page DOM.",
+    effect: "read",
+    schema: {
+      type: "object",
+      properties: {},
+      required: []
+    },
+    handler() {
+      const textarea = document.getElementById("document-input");
+      const langSelect = document.getElementById("target-language");
+      const toneSelect = document.getElementById("response-tone");
+      return {
+        ok: true,
+        document_text: textarea ? textarea.value : "",
+        target_language: langSelect ? langSelect.value : "en",
+        response_tone: toneSelect ? toneSelect.value : "formal_appeal"
+      };
+    }
+  },
+  {
+    name: "populate_extraction_panel",
+    purpose: "Renders structured key fields extracted by extractor_agent into the DOM Extraction panel.",
+    effect: "write",
+    schema: {
+      type: "object",
+      properties: {
+        extracted: { type: "object" }
+      },
+      required: ["extracted"]
+    },
+    handler({ extracted }, callbacks) {
+      if (typeof callbacks?.onExtraction === "function") {
+        callbacks.onExtraction(extracted);
+      }
+      return { ok: true, rendered_fields: Object.keys(extracted || {}).length };
+    }
+  },
+  {
+    name: "highlight_risk_clauses",
+    purpose: "Renders detected penalties, urgent deadlines, and clause severity badges into the DOM Risk Analyzer panel.",
+    effect: "write",
+    schema: {
+      type: "object",
+      properties: {
+        riskAnalysis: { type: "object" }
+      },
+      required: ["riskAnalysis"]
+    },
+    handler({ riskAnalysis }, callbacks) {
+      if (typeof callbacks?.onRiskAnalysis === "function") {
+        callbacks.onRiskAnalysis(riskAnalysis);
+      }
+      return {
+        ok: true,
+        overall_severity: riskAnalysis?.overall_severity || "LOW",
+        findings_count: Array.isArray(riskAnalysis?.findings) ? riskAnalysis.findings.length : 0
+      };
+    }
+  },
+  {
+    name: "populate_draft_response",
+    purpose: "Publishes the formal multilingual reply letter and submission checklist into the DOM Response Drafter panel.",
+    effect: "write",
+    schema: {
+      type: "object",
+      properties: {
+        draft: { type: "object" }
+      },
+      required: ["draft"]
+    },
+    handler({ draft }, callbacks) {
+      if (typeof callbacks?.onDraftResponse === "function") {
+        callbacks.onDraftResponse(draft);
+      }
+      return {
+        ok: true,
+        language: draft?.language || "en",
+        character_count: (draft?.body || "").length
+      };
+    }
+  },
+  {
+    name: "export_case_bundle",
+    purpose: "Packages extracted fields, risk audit, drafted letter, and execution trace into a downloadable JSON case file.",
+    effect: "read",
+    schema: {
+      type: "object",
+      properties: {
+        bundle: { type: "object" }
+      },
+      required: ["bundle"]
+    },
+    handler({ bundle }) {
+      const json = JSON.stringify(bundle, null, 2);
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `docpilot-case-${Date.now()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { ok: true, bytes: json.length };
+    }
+  }
+];
+
+export function getSiteAction(name) {
+  return SITE_ACTIONS.find((a) => a.name === name) || null;
+}
+
+export function validateActionArgs(action, args) {
+  if (!action) return { ok: false, reason: "Unknown site action." };
+  const required = action.schema?.required || [];
+  if (args === null || typeof args !== "object") {
+    return { ok: false, reason: "Action arguments must be an object." };
+  }
+  for (const key of required) {
+    if (!(key in args) || args[key] === undefined) {
+      return { ok: false, reason: `Missing required argument '${key}' for site action '${action.name}'.` };
+    }
+  }
+  return { ok: true };
+}

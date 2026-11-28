@@ -1,0 +1,110 @@
+{
+  "brand": "DocPilot AI",
+  "spec_profile": "worldwide-agentic-web-mvp-0.3",
+  "networks": [
+    {
+      "name": "docpilot_network",
+      "front_man": "docpilot_orchestrator",
+      "hocon": "./docpilot_network.network.json",
+      "description": "Browser-native 3-agent network for parsing bureaucratic documents, detecting legal/financial risks and hidden deadlines, and drafting formal multilingual responses.",
+      "tags": [
+        "agentified-website",
+        "bureaucracy-automation",
+        "document-analysis",
+        "multilingual-drafting",
+        "expat-tools"
+      ],
+      "sample_queries": [
+        "Analyze this German Finanzamt tax notice, flag overdue penalties, and draft a formal payment extension letter in German.",
+        "Review my health insurance claim denial for hidden appeal deadlines and draft a formal appeal letter in English.",
+        "Check this apartment lease renewal for auto-renewal traps and draft a rent-increase objection in English.",
+        "Inspect this municipal utility back-billing notice and draft a meter verification request."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.openai.com/v1",
+    "mock": true,
+    "byok_router": "https://api.openai.com/v1",
+    "supported_providers": [
+      {
+        "id": "openai",
+        "label": "OpenAI",
+        "base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-4o-mini"
+      },
+      {
+        "id": "openrouter",
+        "label": "OpenRouter",
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "openai/gpt-4o-mini"
+      },
+      {
+        "id": "otari",
+        "label": "Mozilla Otari",
+        "base_url": "https://api.otari.ai/api/v1",
+        "default_model": "alibaba/qwen3.8-flash"
+      },
+      {
+        "id": "ollama",
+        "label": "Local Ollama (OpenAI-compatible)",
+        "base_url": "http://localhost:11434/v1",
+        "default_model": "llama3.1"
+      }
+    ]
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls external peer agent sites only when explicitly added by the user and approved via the browser consent card."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "docpilot_network",
+    "front_man": "docpilot_orchestrator",
+    "available": false,
+    "reason": "Static GitHub Pages deployment; browser runtime and local site actions run client-side without a server."
+  },
+  "theme": {
+    "primary": "#2563eb"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "docpilot_network",
+        "front_man": "docpilot_orchestrator",
+        "aliases": [
+          "docpilot_network",
+          "docpilot_orchestrator",
+          "docpilot"
+        ],
+        "url": "docpilot_network"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": true,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "agentTools": [
+      "get_active_document",
+      "populate_extraction_panel",
+      "highlight_risk_clauses",
+      "populate_draft_response",
+      "export_case_bundle"
+    ]
+  }
+}
