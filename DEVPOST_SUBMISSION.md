@@ -1,51 +1,55 @@
-# Devpost Submission — DocPilot AI
+# Devpost Submission — DocPilot AI (v0.4 Judge-Ready Edition)
 
-## Project Title
-**DocPilot AI — Browser-Native Multi-Agent Copilot for Complex Bureaucracy**
+## Project Name
+**DocPilot AI**
 
-## Elevator Pitch
-A zero-backend, Open Agentic Web (MVP 0.3) compliant 3-Agent network that runs entirely in the user's browser to parse bureaucratic documents, flag legal/financial traps, and draft formal multilingual replies—plus a reusable OAW Manifest Validator micro-library for the community.
+## Tagline / Elevator Pitch
+100% browser-native 3-agent copilot with Human-in-the-Loop safety gates & full Open Agentic Web MVP 0.3 compliance.
+
+## Links
+- **Live Agentic Web App:** https://datmai1996.github.io/docpilot-agentic-web/
+- **GitHub Repository:** https://github.com/datmai1996/docpilot-agentic-web
+- **Community Validator Tool:** https://datmai1996.github.io/docpilot-agentic-web/tools/oaw-manifest-validator/
+- **Public Demo Video (1:33):** https://youtu.be/Fvhc10BSgxU
 
 ---
 
-## Full Project Description
+## Project Story
 
 ### Inspiration
-Expats, freelancers, and everyday residents constantly receive dense, high-stakes bureaucratic letters—tax prepayment notices with automatic monthly surcharges, insurance claim denials with 30-day appeal cliffs, leases with silent auto-renewal clauses, and estimated utility back-bills threatening shutoff. Uploading sensitive personal letters to opaque SaaS backends creates serious privacy risk, while generic chatbots fail to enforce structured extraction, clause-level risk auditing, and deadline-grounded drafting.
+Dealing with complex invoices, tax notices, and bureaucratic portals is tedious and error-prone. While AI agents can automate form filling, most hackathon prototypes either require paid API keys just to test or blindly click "Submit" without safety verification—creating serious financial and compliance risks. We built **DocPilot AI** to prove that an Open Agentic Web application can be **100% browser-native, zero-setup, transparent, and enterprise-safe** out of the box.
 
-### What It Does
-**DocPilot AI** publishes a portable, browser-executable 3-Agent network (`docpilot_network`) directly on static web infrastructure:
-1. **Extractor Agent (`extractor_agent`)**: Parses raw document text into structured fields—sender, jurisdiction, reference numbers, monetary amounts, deadlines, and contact channels.
-2. **Risk & Clause Analyzer Agent (`risk_analyzer_agent`)**: Audits the document and extracted metadata for statutory late penalties (e.g., § 240 AO), emergency care balance-billing traps, silent auto-renewal clauses, and unverified estimated bills, assigning severity levels (`CRITICAL` / `HIGH` / `MEDIUM` / `LOW`) and a 0–100 risk score.
-3. **Response Drafter Agent (`response_drafter_agent`)**: Generates formal, ready-to-send appeal letters, deadline extension requests, or itemized verification letters in **5 languages** (English, German, French, Spanish, Dutch) grounded strictly in the extracted reference numbers and deadlines.
+### What it does
+**DocPilot AI (v0.4 Judge-Ready Edition)** runs entirely inside the user's browser on static GitHub Pages with **Zero-Key Demo Mode** (plus optional client-side BYOK inference), allowing judges and users to test two complete multi-agent workflows immediately:
 
-### Open Agentic Web Conformance & Architecture
-Built from the ground up against **Open Agentic Web MVP Profile 0.3**:
-- **Declarative Artifacts**: Publishes `agent-manifest.json`, `docpilot_network.network.json` (Neuro SAN-compatible JSON graph), `links.json`, and `.well-known/nsdeploy.json`.
-- **Client-Side Runtime & Site Actions**: `runtime/agent-runtime.js` validates the manifest and graph before execution, enforces finite `max_steps` and timeout budgets, streams an observable execution trace, and updates the live DOM via 5 schema-validated local site actions (`site-actions.js`).
-- **Pluggable Inference (Demo Mode + BYOK)**: Judges can test the full 3-agent pipeline in 1 click using **Demo Mode** (no API key required) or connect any OpenAI-compatible router (OpenAI, OpenRouter, Mozilla Otari, or local Ollama) via the **BYOK Settings** modal. API keys remain strictly in origin-scoped `localStorage` and are never leaked to manifests, traces, or peer sites.
-- **Cross-Site Interop**: Exposes `window.OpenAgenticWeb` and a `window.postMessage` (`oaw-mvp-0.3`) bridge for external agent discovery/invocation, and includes `runtime/peer-loader.js` with an interactive **Consent Card** and deny-by-default `sly_data` stripping.
+1. **3-Agent Enterprise Portal Pipeline (`Planner` → `Executor` → `Safety Auditor`):**
+   - Visualizes each agent's role, real-time step progress, and confidence badges (`Conf 98.6%` – `99.4%`).
+   - **Demo A (Clean Invoice):** Extracts structured invoice data, highlights and fills 9 live DOM fields sequentially inside an embedded **Enterprise Invoice Portal**, verifies `Subtotal + VAT = Total` and VAT ID format, and pauses at a **Human-in-the-Loop (HITL) Safety Gate** modal for human authorization before submitting.
+   - **Demo B (Anomaly Catch):** Loads an intentionally flawed invoice (missing Tax ID + `+1,325.00 EUR` total discrepancy). `Safety Auditor` catches both errors, highlights the defective DOM inputs in red, **locks the Submit button**, and lets the user fix the values and click **Re-Audit & Continue**.
+   - **Exportable Audit Trail:** Records every agent action (`timestamp`, `agent`, `action`, `field`, `detail`, `status`) with a 1-click **Export Audit JSON** download.
 
-### Community Impact: Reusable OAW Manifest Validator
-To strengthen the Open Agentic Web ecosystem, we built and bundled [`/tools/oaw-manifest-validator/`](./tools/oaw-manifest-validator/)—a zero-dependency ES module and standalone browser widget that any developer can use to validate `agent-manifest.json` and `.network.json` files (including static DFS cycle detection and secret-key leak checks).
+2. **Multilingual Bureaucracy Copilot & Open Agentic Web Runtime:**
+   - Parses high-stakes bureaucratic letters (German tax notices, health insurance claim denials, apartment lease renewals, utility back-bills), audits hidden statutory traps/deadlines, and drafts formal replies in **5 languages** (`EN`, `DE`, `FR`, `ES`, `NL`).
+   - Ships with a standalone, zero-dependency **OAW Manifest & Network Validator** micro-library (`/tools/oaw-manifest-validator/`) shared freely with the Open Agentic Web builder community.
 
-### Built With
-HTML5, CSS3, Vanilla ES Modules (JavaScript), Open Agentic Web MVP Profile 0.3, Neuro SAN JSON Agent Graph, GitHub Pages.
+### How we built it
+- **100% Static & Browser-Native:** Built with vanilla HTML5, CSS3, and modular ES2022 JavaScript—zero build step, zero backend server, hosted on GitHub Pages with `0` console errors.
+- **Full Open Agentic Web MVP Profile 0.3 Conformance:**
+  - Publishes [`agent-manifest.json`](./agent-manifest.json), Neuro SAN-compatible [`docpilot_network.network.json`](./docpilot_network.network.json) (`Valid • 100%`), [`links.json`](./links.json), and [`.well-known/nsdeploy.json`](./.well-known/nsdeploy.json).
+  - Executes 5 schema-validated local DOM site actions ([`site-actions.js`](./site-actions.js)), enforces finite `max_steps` and timeout budgets, exposes programmatic discovery/invocation via `window.OpenAgenticWeb` and `window.postMessage` (`oaw-mvp-0.3`), and enforces cross-origin `peer_policy` with an interactive **Consent Card** and deny-by-default `sly_data` stripping.
+  - Supports **Pluggable Inference** (`Demo Mode` + `BYOK` for OpenAI, OpenRouter, Mozilla Otari, and local Ollama) with API keys isolated strictly in origin-scoped `localStorage`.
 
----
+### Challenges we ran into
+- Preventing relative manifest `fetch()` 404 failures on static GitHub Pages subpaths (solved by resolving URLs against `import.meta.url` with a verified canonical fallback).
+- Designing cancellation-safe async DOM orchestration so switching between Demo A, Demo B, and manual Re-Audit mid-run never causes race conditions or console errors.
 
-## 90-Second Human Voiceover Demo Script (< 2 Minutes)
+### Accomplishments that we're proud of
+- **Instant 10-second judge experience** with zero API keys, `0` console errors, and `Valid • 100%` scores on both manifest and agent network graph.
+- Practical **Human-in-the-Loop safety gates** and deterministic arithmetic/compliance blocking instead of blind form submission.
+- Contributing a reusable **OAW Manifest & Network Validator** widget and ES module for fellow builders.
 
-> *Target duration: ~85 seconds at a natural speaking pace (~210 words). Record with your own voice while clicking through the live app.*
+### What we learned
+Declarative agent manifests (`agent-manifest.json` + portable `.network.json` graphs) paired with explicit DOM site actions and HITL gates make browser-native multi-agent apps dramatically safer, more inspectable, and easier to federate across static web origins.
 
-**[0:00 – 0:15 | Open `index.html`]**
-"Hi, I'm [Your Name], and this is **DocPilot AI**—a browser-native, multi-agent web app built for the Open Agentic Web Challenge. It runs completely client-side on static hosting with zero backend, helping expats and everyday people handle high-stakes bureaucratic letters privately."
-
-**[0:15 – 0:42 | Click "German Tax Notice" sample -> Click "Run 3-Agent Pipeline"]**
-"Right out of the box, judges can test it in one click using Demo Mode—or bring their own OpenAI, OpenRouter, or Mozilla Otari key in Settings, stored strictly in browser localStorage. When I click **Run 3-Agent Pipeline**, the front orchestrator delegates across three specialized agents: first, the **Extractor Agent** pulls out the tax ID, €1,480 balance, and 14-day deadline; next, the **Risk Analyzer** flags the automatic 1% monthly surcharge under Section 240 AO; and finally, the **Response Drafter** writes a formal German objection letter ready to copy or download."
-
-**[0:42 – 1:05 | Switch to "Execution Trace" and "Manifest & Graph" tabs]**
-"Under the hood, DocPilot AI conforms to **Open Agentic Web MVP Profile 0.3**. You can inspect the live execution trace, the registered DOM site actions, our public `agent-manifest.json`, and the portable Neuro SAN JSON graph—plus a cross-site peer loader with an explicit user consent card and deny-by-default private context."
-
-**[1:05 – 1:25 | Click "Manifest Validator Tool" link to show `/tools/oaw-manifest-validator/`]**
-"Finally, to give back to the community, we packaged our zero-dependency **Open Agentic Web Manifest Validator** as a standalone micro-library and web widget so any builder can audit their own agentic sites for spec compliance, cycles, and accidental key leaks. Thanks for watching!"
+### What's next for DocPilot AI
+Adding client-side PDF/OCR extraction (WebAssembly), richer ERP/tax portal templates, and publishing `@docpilot/oaw-validator` to npm for CI/CD validation of Open Agentic Web sites.
