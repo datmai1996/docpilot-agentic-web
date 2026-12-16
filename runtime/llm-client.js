@@ -49,8 +49,25 @@ export function clearInferenceCredentials() {
   return { ...DEFAULT_BYOK_PROFILE };
 }
 
+function extractJsonFromText(raw) {
+  const trimmed = String(raw || "").trim();
+  const unfenced = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  try {
+    return JSON.parse(unfenced);
+  } catch {
+    const firstBrace = unfenced.indexOf("{");
+    const lastBrace = unfenced.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(unfenced.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error("LLM Router did not return valid JSON.");
+  }
+}
+
 /**
  * Call an OpenAI-compatible /chat/completions endpoint with strict JSON output.
+ * Automatically retries without `response_format` if a provider (e.g. Otari/OpenRouter/Ollama)
+ * rejects `response_format: { type: "json_object" }` with HTTP 400 or 422.
  */
 export async function callByokJson({ profile, systemPrompt, userPayload, signal }) {
   if (!profile.baseUrl) {
@@ -69,20 +86,37 @@ export async function callByokJson({ profile, systemPrompt, userPayload, signal 
     headers["Authorization"] = `Bearer ${profile.apiKey}`;
   }
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers,
-    signal,
-    body: JSON.stringify({
+  const messages = [
+    { role: "system", content: `${systemPrompt}\nRespond ONLY with a valid JSON object (no markdown fences or commentary).` },
+    { role: "user", content: typeof userPayload === "string" ? userPayload : JSON.stringify(userPayload) }
+  ];
+
+  const sendRequest = (includeResponseFormat) => {
+    const body = {
       model: profile.model || "gpt-4o-mini",
       temperature: 0.2,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: `${systemPrompt}\nRespond ONLY with valid JSON.` },
-        { role: "user", content: typeof userPayload === "string" ? userPayload : JSON.stringify(userPayload) }
-      ]
-    })
-  });
+      messages
+    };
+    if (includeResponseFormat) {
+      body.response_format = { type: "json_object" };
+    }
+    return fetch(endpoint, {
+      method: "POST",
+      headers,
+      signal,
+      body: JSON.stringify(body)
+    });
+  };
+
+  let response = await sendRequest(true);
+  if (response.status === 400 || response.status === 422) {
+    const errBody = await response.text().catch(() => "");
+    if (/response_format|json_object|unsupported|schema/i.test(errBody)) {
+      response = await sendRequest(false);
+    } else {
+      throw new Error(`LLM Router error (${response.status}): ${errBody.slice(0, 200) || response.statusText}`);
+    }
+  }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => "");
@@ -94,9 +128,8 @@ export async function callByokJson({ profile, systemPrompt, userPayload, signal 
   if (!content) {
     throw new Error("LLM Router returned an empty message.");
   }
-  const cleaned = content.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
   return {
-    result: JSON.parse(cleaned),
+    result: extractJsonFromText(content),
     usage: data?.usage || null,
     model: data?.model || profile.model
   };

@@ -103,6 +103,7 @@ export const EMBEDDED_MANIFEST = {
   "actions": {
     "version": 1,
     "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
     "agentTools": [
       "get_active_document",
       "populate_extraction_panel",

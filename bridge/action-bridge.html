@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DocPilot AI — Open Agentic Web Action Bridge</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #0b1120;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+    }
+    .card {
+      max-width: 520px;
+      background: #111827;
+      border: 1px solid #263349;
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .title {
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: #93c5fd;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #6ee7b7;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="title">DocPilot AI — Open Agentic Web Action Bridge</div>
+    <div id="bridge-status">Initializing site actions &amp; postMessage bridge…</div>
+  </div>
+
+  <script type="module">
+    import { SITE_ACTIONS, registerActions } from "../site-actions.js";
+    import { DocPilotRuntime } from "../runtime/agent-runtime.js";
+
+    const statusEl = document.getElementById("bridge-status");
+    const actionMap = registerActions({});
+    const runtime = new DocPilotRuntime({ manifestUrl: "../agent-manifest.json" });
+
+    async function handleBridgeMessage(event) {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+
+      const isOawRequest =
+        msg.protocol === "oaw-mvp-0.3" ||
+        msg.protocol === "oaw-action-bridge/v1" ||
+        typeof msg.action === "string" ||
+        msg.type === "oaw:ping" ||
+        msg.type === "oaw:list_actions" ||
+        msg.type === "oaw:invoke_action" ||
+        msg.type === "oaw:invoke";
+
+      if (!isOawRequest) return;
+
+      const replyTarget = event.source || window.parent || window.opener;
+      const replyOrigin = event.origin && event.origin !== "null" ? event.origin : "*";
+      const respond = (payload) => {
+        if (replyTarget && typeof replyTarget.postMessage === "function") {
+          replyTarget.postMessage({ protocol: msg.protocol || "oaw-mvp-0.3", id: msg.id ?? null, ...payload }, replyOrigin);
+        }
+      };
+
+      try {
+        if (msg.type === "oaw:ping" || msg.action === "ping") {
+          respond({
+            ok: true,
+            ready: true,
+            brand: "DocPilot AI",
+            network: "docpilot_network",
+            actions: SITE_ACTIONS.map(({ name, purpose, effect, schema }) => ({ name, purpose, effect, schema }))
+          });
+          return;
+        }
+
+        if (msg.type === "oaw:list_actions" || msg.action === "list_actions") {
+          respond({
+            ok: true,
+            actions: SITE_ACTIONS.map(({ name, purpose, effect, schema }) => ({ name, purpose, effect, schema }))
+          });
+          return;
+        }
+
+        if (msg.type === "oaw:invoke_action" || (msg.action && actionMap[msg.action])) {
+          const actionName = msg.actionName || msg.action;
+          const entry = actionMap[actionName];
+          if (!entry) {
+            respond({ ok: false, error: `Unknown site action '${actionName}'.` });
+            return;
+          }
+          // Stage 1 safeguard: confirm irreversible/write actions triggered cross-origin unless explicitly approved
+          if (entry.effect === "write" && msg.confirmed !== true) {
+            const userOk = window.confirm(
+              `External origin (${replyOrigin}) requests write action "${entry.name}": ${entry.purpose}\n\nAllow?`
+            );
+            if (!userOk) {
+              respond({ ok: false, error: `User declined write action '${entry.name}'.` });
+              return;
+            }
+          }
+          const result = entry.run(msg.args || msg.payload || {});
+          respond({ ok: true, action: entry.name, result, sly_data: {} });
+          return;
+        }
+
+        if (msg.type === "oaw:invoke" || msg.action === "invoke") {
+          const result = await runtime.runPipeline({
+            documentText: msg.payload?.documentText || msg.documentText || "",
+            targetLanguage: msg.payload?.targetLanguage || msg.targetLanguage || "en",
+            responseTone: msg.payload?.responseTone || msg.responseTone || "formal_appeal",
+            updateDom: false
+          });
+          respond({ ok: true, result, sly_data: {} });
+        }
+      } catch (err) {
+        respond({ ok: false, error: err?.message || String(err) });
+      }
+    }
+
+    window.addEventListener("message", handleBridgeMessage);
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          protocol: "oaw-mvp-0.3",
+          type: "oaw:bridge_ready",
+          network: "docpilot_network",
+          actions: SITE_ACTIONS.map((a) => a.name)
+        },
+        "*"
+      );
+    }
+
+    statusEl.innerHTML = `Ready — <code>${SITE_ACTIONS.length}</code> registered site actions exposed via <code>postMessage</code>.`;
+  </script>
+</body>
+</html>

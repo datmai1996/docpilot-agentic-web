@@ -132,3 +132,32 @@ export function validateActionArgs(action, args) {
   }
   return { ok: true };
 }
+
+/**
+ * Standard Open Agentic Web site-action registrar exported for Stage 1 runtime & action bridge discovery.
+ */
+export function registerActions(registry = {}, callbacks = {}) {
+  const registered = {};
+  for (const action of SITE_ACTIONS) {
+    const entry = {
+      name: action.name,
+      purpose: action.purpose,
+      effect: action.effect,
+      schema: action.schema,
+      run: (args = {}) => {
+        const check = validateActionArgs(action, args);
+        if (!check.ok) {
+          throw new Error(check.reason);
+        }
+        return action.handler(args, callbacks);
+      }
+    };
+    registered[action.name] = entry;
+    if (typeof registry?.register === "function") {
+      registry.register(entry);
+    } else if (registry && typeof registry === "object") {
+      registry[action.name] = entry;
+    }
+  }
+  return registered;
+}
