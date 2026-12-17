@@ -353,9 +353,13 @@ export function validateAgentNetwork(network, expectedFrontMan) {
  * @param {typeof fetch} [fetchImpl]
  */
 export async function validateAgentSiteUrl(inputUrl, fetchImpl = globalThis.fetch) {
-  const manifestUrl = inputUrl.endsWith(".json")
-    ? inputUrl
-    : `${inputUrl.replace(/\/+$/, "")}/agent-manifest.json`;
+  if (!isHttpUrl(inputUrl)) {
+    throw new Error("Enter a full HTTP(S) site URL or agent-manifest.json URL.");
+  }
+  const trimmedUrl = inputUrl.trim();
+  const manifestUrl = trimmedUrl.endsWith(".json")
+    ? trimmedUrl
+    : `${trimmedUrl.replace(/\/+$/, "")}/agent-manifest.json`;
 
   const res = await fetchImpl(manifestUrl, { mode: "cors", credentials: "omit" });
   if (!res.ok) {

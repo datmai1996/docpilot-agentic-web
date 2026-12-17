@@ -23,6 +23,174 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function toStringList(value, fallback = [], splitPattern = /\r?\n/) {
+  let rawItems = [];
+  if (Array.isArray(value)) {
+    rawItems = value;
+  } else if (typeof value === "string") {
+    rawItems = value.split(splitPattern);
+  }
+  const cleaned = rawItems
+    .map((item) => {
+      if (typeof item === "string" || typeof item === "number") {
+        return String(item).replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim();
+      }
+      if (item && typeof item === "object") {
+        const candidate = item.text ?? item.action ?? item.item ?? item.label ?? item.value ?? "";
+        return String(candidate).trim();
+      }
+      return "";
+    })
+    .filter(Boolean);
+  return cleaned.length > 0 ? cleaned : [...fallback];
+}
+
+function normalizeDatedEntries(value, defaultLabel = "Deadline") {
+  const list = Array.isArray(value) ? value : value ? [value] : [];
+  return list
+    .map((item) => {
+      if (typeof item === "string" || typeof item === "number") {
+        const date = String(item).trim();
+        return date ? { date, label: defaultLabel } : null;
+      }
+      if (item && typeof item === "object") {
+        const date = String(item.date ?? item.deadline ?? item.due_date ?? item.value ?? "").trim();
+        const label = String(item.label ?? item.type ?? item.description ?? defaultLabel).trim() || defaultLabel;
+        return date ? { date, label } : null;
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
+export function normalizeExtracted(raw) {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const rawAmounts = Array.isArray(obj.amounts_due)
+    ? obj.amounts_due
+    : obj.amounts_due
+      ? [obj.amounts_due]
+      : [];
+  const amountsDue = rawAmounts
+    .map((item, idx) => {
+      if (typeof item === "string" || typeof item === "number") {
+        const amount = String(item).trim();
+        return amount ? { amount, label: idx === 0 ? "Primary Claimed Balance / Charge" : `Amount #${idx + 1}` } : null;
+      }
+      if (item && typeof item === "object") {
+        const rawAmt = item.amount ?? item.value ?? item.total ?? "";
+        const currency = item.currency ? ` ${String(item.currency).trim()}` : "";
+        const amount = `${String(rawAmt).trim()}${currency}`.trim();
+        const label = String(item.label ?? item.description ?? "Amount").trim() || "Amount";
+        return amount ? { amount, label } : null;
+      }
+      return null;
+    })
+    .filter(Boolean);
+
+  let contactInfo = "See official letterhead / portal";
+  if (typeof obj.contact_info === "string" && obj.contact_info.trim()) {
+    contactInfo = obj.contact_info.trim();
+  } else if (Array.isArray(obj.contact_info)) {
+    const joined = obj.contact_info.map((c) => String(c ?? "").trim()).filter(Boolean).join(" | ");
+    if (joined) contactInfo = joined;
+  } else if (obj.contact_info && typeof obj.contact_info === "object") {
+    const joined = Object.values(obj.contact_info).map((c) => String(c ?? "").trim()).filter(Boolean).join(" | ");
+    if (joined) contactInfo = joined;
+  }
+
+  return {
+    category: String(obj.category || "general_bureaucracy").trim(),
+    document_type: String(obj.document_type || "Formal Administrative Notice").trim(),
+    sender: String(obj.sender || "Administrative Authority / Service Provider").trim(),
+    jurisdiction: String(obj.jurisdiction || "General Administrative Law").trim(),
+    reference_numbers: toStringList(obj.reference_numbers, ["REF-UNSPECIFIED"], /[,;\r\n]+/),
+    amounts_due: amountsDue.length > 0 ? amountsDue : [{ amount: "Not explicitly stated", label: "Financial Exposure" }],
+    deadlines: normalizeDatedEntries(obj.deadlines, "Deadline"),
+    reference_dates: normalizeDatedEntries(obj.reference_dates, "Reference Date"),
+    contact_info: contactInfo,
+    summary: String(obj.summary || "").trim()
+  };
+}
+
+function normalizeSeverity(value, fallback = "MEDIUM") {
+  const upper = String(value || "").trim().toUpperCase();
+  if (upper === "CRITICAL" || upper === "HIGH" || upper === "MEDIUM" || upper === "LOW") {
+    return upper;
+  }
+  if (upper === "URGENT" || upper === "SEVERE") return "CRITICAL";
+  return fallback;
+}
+
+export function normalizeRiskAnalysis(raw) {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const rawFindings = Array.isArray(obj.findings) ? obj.findings : [];
+  const findings = rawFindings
+    .map((f, idx) => {
+      if (typeof f === "string" && f.trim()) {
+        return {
+          id: `risk-${idx + 1}`,
+          severity: "MEDIUM",
+          title: `Identified Risk #${idx + 1}`,
+          clause_excerpt: f.trim(),
+          impact: f.trim()
+        };
+      }
+      if (f && typeof f === "object") {
+        return {
+          id: String(f.id || `risk-${idx + 1}`).trim(),
+          severity: normalizeSeverity(f.severity, "MEDIUM"),
+          title: String(f.title || `Identified Clause #${idx + 1}`).trim(),
+          clause_excerpt: String(f.clause_excerpt ?? f.excerpt ?? f.clause ?? "See original document.").trim(),
+          impact: String(f.impact ?? f.description ?? f.explanation ?? "").trim()
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+
+  if (findings.length === 0) {
+    findings.push({
+      id: "risk-general-deadline",
+      severity: "MEDIUM",
+      title: "Unverified Administrative Obligation",
+      clause_excerpt: "Document contains formal terms that may create binding deadlines or financial liability.",
+      impact: "Request written itemization and preserve a timestamped copy of all correspondence."
+    });
+  }
+
+  const inferredSeverity = findings.some((f) => f.severity === "CRITICAL")
+    ? "CRITICAL"
+    : findings.some((f) => f.severity === "HIGH")
+      ? "HIGH"
+      : "MEDIUM";
+  const overallSeverity = normalizeSeverity(obj.overall_severity, inferredSeverity);
+  const defaultScore = overallSeverity === "CRITICAL" ? 88 : overallSeverity === "HIGH" ? 72 : overallSeverity === "LOW" ? 20 : 45;
+  const parsedScore = Number(obj.risk_score);
+  const riskScore = Number.isFinite(parsedScore) ? Math.max(0, Math.min(100, Math.round(parsedScore))) : defaultScore;
+
+  return {
+    overall_severity: overallSeverity,
+    risk_score: riskScore,
+    findings,
+    recommended_actions: toStringList(obj.recommended_actions, [
+      "Verify all reference numbers and statutory deadlines against the original notice and archive proof of submission."
+    ])
+  };
+}
+
+export function normalizeDraft(raw, targetLanguage = "en", responseTone = "formal_appeal") {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  return {
+    language: String(obj.language || targetLanguage || "en").trim().toLowerCase(),
+    tone: String(obj.tone || responseTone || "formal_appeal").trim(),
+    subject: String(obj.subject || "Formal Written Response").trim(),
+    body: String(obj.body ?? obj.letter ?? obj.content ?? "").trim(),
+    checklist: toStringList(obj.checklist, [
+      "Replace all placeholders with your personal details and verify reference numbers before sending."
+    ])
+  };
+}
+
 export class DocPilotRuntime {
   constructor(options = {}) {
     this.manifestUrl = options.manifestUrl || "./agent-manifest.json";
@@ -56,10 +224,11 @@ export class DocPilotRuntime {
   }
 
   async init() {
+    const baseHref = typeof window !== "undefined" && window.location?.href ? window.location.href : import.meta.url;
     const resolvedManifestUrl =
       this.manifestUrl === "./agent-manifest.json"
         ? new URL("../agent-manifest.json", import.meta.url).toString()
-        : new URL(this.manifestUrl, window.location.href).toString();
+        : new URL(this.manifestUrl, baseHref).toString();
 
     this.emitTrace({ type: "runtime_init", detail: `Fetching ${resolvedManifestUrl}` });
 
@@ -200,6 +369,7 @@ export class DocPilotRuntime {
 
     const startedAt = performance.now();
     this.traces = [];
+    let activeAgent = "docpilot_orchestrator";
 
     try {
       // Step 1: Front-man Orchestrator receives task
@@ -218,6 +388,7 @@ export class DocPilotRuntime {
 
       // Step 2: Extractor Agent
       bumpStep("extractor_agent");
+      activeAgent = "extractor_agent";
       this.callbacks.onAgentStatus("extractor_agent", "running", "Extracting sender, amounts, references & deadlines...");
       this.emitTrace({ type: "agent_delegate", from: "docpilot_orchestrator", to: "extractor_agent", step: stepCount });
 
@@ -230,13 +401,14 @@ export class DocPilotRuntime {
           userPayload: { document_text: text },
           signal: controller.signal
         });
-        extracted = res.result;
+        extracted = normalizeExtracted(res.result);
       } else {
         await sleep(320);
         extracted = runDemoExtractor(text);
       }
 
       this.callbacks.onAgentStatus("extractor_agent", "done", `Extracted ${extracted.reference_numbers?.length || 0} ref(s), ${extracted.deadlines?.length || 0} deadline(s).`);
+      activeAgent = "docpilot_orchestrator";
       this.emitTrace({
         type: "agent_complete",
         agent: "extractor_agent",
@@ -251,6 +423,7 @@ export class DocPilotRuntime {
 
       // Step 3: Risk & Clause Analyzer Agent
       bumpStep("risk_analyzer_agent");
+      activeAgent = "risk_analyzer_agent";
       this.callbacks.onAgentStatus("risk_analyzer_agent", "running", "Auditing penalties, hidden clauses & statutory deadlines...");
       this.emitTrace({ type: "agent_delegate", from: "docpilot_orchestrator", to: "risk_analyzer_agent", step: stepCount });
 
@@ -263,7 +436,7 @@ export class DocPilotRuntime {
           userPayload: { document_text: text, extracted_fields: extracted },
           signal: controller.signal
         });
-        riskAnalysis = res.result;
+        riskAnalysis = normalizeRiskAnalysis(res.result);
       } else {
         await sleep(360);
         riskAnalysis = runDemoRiskAnalyzer(text, extracted);
@@ -274,6 +447,7 @@ export class DocPilotRuntime {
         "done",
         `Severity: ${riskAnalysis.overall_severity} (${riskAnalysis.findings?.length || 0} finding(s)).`
       );
+      activeAgent = "docpilot_orchestrator";
       this.emitTrace({
         type: "agent_complete",
         agent: "risk_analyzer_agent",
@@ -289,6 +463,7 @@ export class DocPilotRuntime {
 
       // Step 4: Response Drafter Agent
       bumpStep("response_drafter_agent");
+      activeAgent = "response_drafter_agent";
       this.callbacks.onAgentStatus("response_drafter_agent", "running", `Drafting formal response (${targetLanguage.toUpperCase()})...`);
       this.emitTrace({ type: "agent_delegate", from: "docpilot_orchestrator", to: "response_drafter_agent", step: stepCount });
 
@@ -306,13 +481,14 @@ export class DocPilotRuntime {
           },
           signal: controller.signal
         });
-        draft = res.result;
+        draft = normalizeDraft(res.result, targetLanguage, responseTone);
       } else {
         await sleep(320);
         draft = runDemoResponseDrafter(extracted, riskAnalysis, targetLanguage, responseTone);
       }
 
       this.callbacks.onAgentStatus("response_drafter_agent", "done", `Drafted ${targetLanguage.toUpperCase()} response ready.`);
+      activeAgent = "docpilot_orchestrator";
       this.emitTrace({
         type: "agent_complete",
         agent: "response_drafter_agent",
@@ -349,9 +525,16 @@ export class DocPilotRuntime {
 
       return this.lastRunResult;
     } catch (err) {
-      this.callbacks.onAgentStatus("docpilot_orchestrator", "error", err.message);
-      this.emitTrace({ type: "pipeline_error", error: err.message });
-      throw err;
+      const message =
+        err?.name === "AbortError"
+          ? `Pipeline timed out after ${Math.round(timeoutMs / 1000)}s waiting for LLM router.`
+          : err?.message || String(err);
+      if (activeAgent && activeAgent !== "docpilot_orchestrator") {
+        this.callbacks.onAgentStatus(activeAgent, "error", message);
+      }
+      this.callbacks.onAgentStatus("docpilot_orchestrator", "error", message);
+      this.emitTrace({ type: "pipeline_error", agent: activeAgent, error: message });
+      throw err?.name === "AbortError" ? new Error(message) : err;
     } finally {
       clearTimeout(timer);
     }
@@ -361,6 +544,7 @@ export class DocPilotRuntime {
    * Expose standardized browser hooks so external agentic websites can discover & invoke DocPilot AI.
    */
   registerInteropHooks() {
+    if (typeof window === "undefined") return;
     const api = {
       spec: "worldwide-agentic-web-mvp-0.3",
       brand: this.manifest?.brand || "DocPilot AI",

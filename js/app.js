@@ -17,6 +17,10 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function getDefaultPeerNetworkUrl() {
+  return new URL("../docpilot_network", import.meta.url).toString();
+}
+
 // DOM References
 const specStatusPill = document.getElementById("spec-status-pill");
 const modePill = document.getElementById("mode-pill");
@@ -67,6 +71,8 @@ const loadPeerBtn = document.getElementById("load-peer-btn");
 const peerResultBox = document.getElementById("peer-result-box");
 
 let latestDraft = null;
+let activeConsentCleanup = null;
+let activeHitlCleanup = null;
 
 function setAgentCardStatus(agentName, state, message) {
   const card = document.querySelector(`.agent-card[data-agent="${agentName}"]`);
@@ -233,11 +239,13 @@ function requestUserConsent(details) {
     consentModal.classList.remove("hidden");
 
     const cleanup = (decision) => {
+      activeConsentCleanup = null;
       consentModal.classList.add("hidden");
       consentApproveBtn.onclick = null;
       consentDenyBtn.onclick = null;
       resolve(decision);
     };
+    activeConsentCleanup = cleanup;
     consentApproveBtn.onclick = () => cleanup(true);
     consentDenyBtn.onclick = () => cleanup(false);
   });
@@ -386,6 +394,7 @@ saveSettingsBtn.addEventListener("click", () => {
     apiKey: byokApiKey.value
   });
   syncModePill();
+  errorBox.classList.add("hidden");
   settingsModal.classList.add("hidden");
 });
 clearKeysBtn.addEventListener("click", () => {
@@ -398,16 +407,17 @@ clearKeysBtn.addEventListener("click", () => {
 loadPeerBtn.addEventListener("click", async () => {
   const url = peerUrlInput.value.trim();
   if (!url) {
-    peerResultBox.textContent = "Enter a peer network URL (e.g. " + window.location.origin + "/docpilot_network).";
+    peerResultBox.textContent = `Enter a peer network URL (e.g. ${getDefaultPeerNetworkUrl()}).`;
     return;
   }
   peerResultBox.textContent = "Requesting consent & validating peer…";
   try {
     const res = await runtime.peerLoader.loadPeerNetwork(url, "Inspect external Open Agentic Web peer network");
+    const peerAgentCount = res.network.tools.filter((t) => t.name !== res.frontMan).length || res.network.tools.length;
     peerResultBox.innerHTML = `
       <strong>Peer Verified (${escapeHtml(res.manifest.brand || res.target.origin)})</strong><br/>
       Network: <code>${escapeHtml(res.target.networkName)}</code> • Front Agent: <code>${escapeHtml(res.frontMan)}</code><br/>
-      Manifest Score: <strong>${res.manifestValidation.score}%</strong> • Graph Score: <strong>${res.networkValidation.score}%</strong> (${res.network.tools.length} agents)
+      Manifest Score: <strong>${res.manifestValidation.score}%</strong> • Graph Score: <strong>${res.networkValidation.score}%</strong> (${peerAgentCount} agents)
     `;
   } catch (err) {
     peerResultBox.textContent = `Blocked / Error: ${err.message}`;
@@ -587,12 +597,14 @@ function requestHitlModalApproval({ values, confidence }) {
     hitlModal.classList.remove("hidden");
 
     const close = (decision) => {
+      activeHitlCleanup = null;
       hitlModal.classList.add("hidden");
       if (hitlApproveBtn) hitlApproveBtn.onclick = null;
       if (hitlCancelBtn) hitlCancelBtn.onclick = null;
       resolve(decision);
     };
 
+    activeHitlCleanup = close;
     if (hitlApproveBtn) hitlApproveBtn.onclick = () => close(true);
     if (hitlCancelBtn) hitlCancelBtn.onclick = () => close(false);
   });
@@ -610,7 +622,10 @@ const portalController = new PortalPipelineController(
   {
     onStageUpdate: updateV04StageCard,
     onAuditUpdate: renderAuditTrail,
-    requestHitlApproval: requestHitlModalApproval
+    requestHitlApproval: requestHitlModalApproval,
+    onReset: () => {
+      if (activeHitlCleanup) activeHitlCleanup(false);
+    }
   }
 );
 
@@ -651,12 +666,34 @@ if (exportAuditBtn) {
   });
 }
 
+// Keyboard (Escape) & Backdrop click modal dismissal
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (activeHitlCleanup) {
+    activeHitlCleanup(false);
+  } else if (activeConsentCleanup) {
+    activeConsentCleanup(false);
+  } else if (settingsModal && !settingsModal.classList.contains("hidden")) {
+    settingsModal.classList.add("hidden");
+  }
+});
+
+settingsModal?.addEventListener("click", (e) => {
+  if (e.target === settingsModal) settingsModal.classList.add("hidden");
+});
+consentModal?.addEventListener("click", (e) => {
+  if (e.target === consentModal && activeConsentCleanup) activeConsentCleanup(false);
+});
+hitlModal?.addEventListener("click", (e) => {
+  if (e.target === hitlModal && activeHitlCleanup) activeHitlCleanup(false);
+});
+
 // Bootstrap
 async function boot() {
   initSamplePills();
   syncModePill();
   portalController.resetAll();
-  peerUrlInput.value = `${window.location.origin}/docpilot_network`;
+  peerUrlInput.value = getDefaultPeerNetworkUrl();
 
   try {
     const { manifest, network, manifestReport, networkReport } = await runtime.init();

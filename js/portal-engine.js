@@ -86,9 +86,45 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function parseMoney(raw) {
-  const cleaned = String(raw ?? "").replace(/[^0-9.-]/g, "");
-  const num = Number.parseFloat(cleaned);
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function parseMoney(raw) {
+  const str = String(raw ?? "")
+    .trim()
+    .replace(/^(?:EUR|USD|GBP|[€$£])\s*/i, "")
+    .replace(/\s*(?:EUR|USD|GBP|[€$£])$/i, "")
+    .trim();
+  if (!str) return NaN;
+
+  let normalized = null;
+  if (str.includes(".") && str.includes(",")) {
+    if (str.lastIndexOf(",") > str.lastIndexOf(".")) {
+      // European format: 14.875,00
+      if (/^[+-]?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(str)) {
+        normalized = str.replace(/\./g, "").replace(",", ".");
+      }
+    } else if (/^[+-]?\d{1,3}(?:,\d{3})+\.\d{1,2}$/.test(str)) {
+      // US/UK format: 14,875.00
+      normalized = str.replace(/,/g, "");
+    }
+  } else if (str.includes(",")) {
+    if (/^[+-]?\d+,\d{1,2}$/.test(str)) {
+      normalized = str.replace(",", ".");
+    } else if (/^[+-]?\d{1,3}(?:,\d{3})+$/.test(str)) {
+      normalized = str.replace(/,/g, "");
+    }
+  } else if (/^[+-]?\d+(?:\.\d+)?$/.test(str)) {
+    normalized = str;
+  }
+
+  if (normalized === null) return NaN;
+  const num = Number(normalized);
   return Number.isFinite(num) ? num : NaN;
 }
 
@@ -117,12 +153,19 @@ export function evaluatePortalSafety(values) {
   const taxAmount = parseMoney(values.taxAmount);
   const totalAmount = parseMoney(values.totalAmount);
 
-  if (!Number.isFinite(subtotal) || !Number.isFinite(taxAmount) || !Number.isFinite(totalAmount)) {
+  if (
+    !Number.isFinite(subtotal) ||
+    !Number.isFinite(taxAmount) ||
+    !Number.isFinite(totalAmount) ||
+    subtotal < 0 ||
+    taxAmount < 0 ||
+    totalAmount <= 0
+  ) {
     anomalies.push({
       fieldKey: "totalAmount",
       domId: "portal-total-amount",
       code: "INVALID_AMOUNT",
-      message: "Subtotal, Tax, and Total Amount must be valid numeric values."
+      message: "Subtotal and Tax must be valid non-negative amounts, and Total Amount must be greater than zero."
     });
   } else {
     const expectedTotal = Math.round((subtotal + taxAmount) * 100) / 100;
@@ -155,6 +198,33 @@ export function evaluatePortalSafety(values) {
       domId: "portal-invoice-number",
       code: "MISSING_INVOICE_NO",
       message: "Invoice Number is required."
+    });
+  }
+
+  if (!String(values.costCenter || "").trim()) {
+    anomalies.push({
+      fieldKey: "costCenter",
+      domId: "portal-cost-center",
+      code: "MISSING_COST_CENTER",
+      message: "Cost Center is required."
+    });
+  }
+
+  if (!String(values.invoiceDate || "").trim()) {
+    anomalies.push({
+      fieldKey: "invoiceDate",
+      domId: "portal-invoice-date",
+      code: "MISSING_INVOICE_DATE",
+      message: "Invoice Date is required."
+    });
+  }
+
+  if (!String(values.dueDate || "").trim()) {
+    anomalies.push({
+      fieldKey: "dueDate",
+      domId: "portal-due-date",
+      code: "MISSING_DUE_DATE",
+      message: "Due Date is required."
     });
   }
 
@@ -305,6 +375,9 @@ export class PortalPipelineController {
     this.currentScenario = null;
     this.isSubmitted = false;
     this.isBlocked = false;
+    if (typeof this.callbacks.onReset === "function") {
+      this.callbacks.onReset();
+    }
 
     this.setStage("planner", {
       state: "idle",
@@ -535,6 +608,13 @@ export class PortalPipelineController {
     if (token !== this.runToken) return;
 
     const values = this.readPortalFormValues();
+    for (const spec of PORTAL_FIELD_SPEC) {
+      const input = document.getElementById(spec.domId);
+      if (input) {
+        if (values[spec.key]) input.classList.add("field-filled");
+        else input.classList.remove("field-filled");
+      }
+    }
     const auditResult = evaluatePortalSafety(values);
 
     if (!auditResult.passed) {
@@ -709,8 +789,8 @@ export class PortalPipelineController {
     }
     if (this.dom.submitReceipt) {
       this.dom.submitReceipt.innerHTML = `
-        <strong>Invoice Approved &amp; Submitted</strong> — Confirmation <code>${receiptId}</code> •
-        Vendor: <strong>${values.vendorName}</strong> • Total: <strong>${values.totalAmount} EUR</strong> (Tax ID: <code>${values.taxId}</code>)
+        <strong>Invoice Approved &amp; Submitted</strong> — Confirmation <code>${escapeHtml(receiptId)}</code> •
+        Vendor: <strong>${escapeHtml(values.vendorName)}</strong> • Total: <strong>${escapeHtml(values.totalAmount)} EUR</strong> (Tax ID: <code>${escapeHtml(values.taxId)}</code>)
       `;
       this.dom.submitReceipt.classList.remove("hidden");
     }

@@ -44,10 +44,22 @@
     const statusEl = document.getElementById("bridge-status");
     const actionMap = registerActions({});
     const runtime = new DocPilotRuntime({ manifestUrl: "../agent-manifest.json" });
+    window.DocPilotActionBridge = { actions: actionMap, runtime };
+    runtime.init().catch(() => {});
 
     async function handleBridgeMessage(event) {
       const msg = event.data;
       if (!msg || typeof msg !== "object") return;
+      if (
+        typeof msg.ok === "boolean" ||
+        msg.type === "oaw:response" ||
+        msg.type === "oaw:result" ||
+        msg.type === "oaw:error" ||
+        msg.type === "oaw:manifest" ||
+        msg.type === "oaw:bridge_ready"
+      ) {
+        return;
+      }
 
       const isOawRequest =
         msg.protocol === "oaw-mvp-0.3" ||
@@ -64,7 +76,10 @@
       const replyOrigin = event.origin && event.origin !== "null" ? event.origin : "*";
       const respond = (payload) => {
         if (replyTarget && typeof replyTarget.postMessage === "function") {
-          replyTarget.postMessage({ protocol: msg.protocol || "oaw-mvp-0.3", id: msg.id ?? null, ...payload }, replyOrigin);
+          replyTarget.postMessage(
+            { protocol: msg.protocol || "oaw-mvp-0.3", type: "oaw:response", id: msg.id ?? null, ...payload },
+            replyOrigin
+          );
         }
       };
 

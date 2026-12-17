@@ -124,6 +124,14 @@
     const reportOutput = document.getElementById("report-output");
     const overallBadge = document.getElementById("overall-badge");
 
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
     function renderReport(title, mReport, nReport) {
       const valid = mReport.valid && (!nReport || nReport.valid);
       overallBadge.style.display = "inline-block";
@@ -133,43 +141,50 @@
         : `NON-CONFORMING — ${mReport.errors.length + (nReport?.errors?.length || 0)} error(s)`;
 
       const renderSection = (label, r) => `
-        <h3 style="margin:12px 0 8px;">${label} — <span class="badge ${r.valid ? "pass" : "fail"}">${r.valid ? "PASS" : "FAIL"} (${r.score}%)</span></h3>
+        <h3 style="margin:12px 0 8px;">${escapeHtml(label)} — <span class="badge ${r.valid ? "pass" : "fail"}">${r.valid ? "PASS" : "FAIL"} (${escapeHtml(r.score)}%)</span></h3>
         <div>
           ${r.checks
             .map(
               (c) => `
             <div class="check-item">
-              <span>${c.passed ? "✅" : "❌"} <strong>${c.label}</strong></span>
-              <span style="color:#94a3b8;">${c.detail}</span>
+              <span>${c.passed ? "✅" : "❌"} <strong>${escapeHtml(c.label)}</strong></span>
+              <span style="color:#94a3b8;">${escapeHtml(c.detail)}</span>
             </div>`
             )
             .join("")}
         </div>
         ${
           r.errors.length
-            ? `<div style="margin-top:8px; color:#fca5a5; font-size:13px;"><strong>Errors:</strong> ${r.errors.map((e) => `[${e.code}] ${e.message}`).join(" | ")}</div>`
+            ? `<div style="margin-top:8px; color:#fca5a5; font-size:13px;"><strong>Errors:</strong> ${r.errors.map((e) => `[${escapeHtml(e.code)}] ${escapeHtml(e.message)}`).join(" | ")}</div>`
             : ""
         }
       `;
 
       reportOutput.style.display = "block";
       reportOutput.innerHTML = `
-        <div style="font-size:13px; color:#94a3b8; margin-bottom:8px;">${title}</div>
+        <div style="font-size:13px; color:#94a3b8; margin-bottom:8px;">${escapeHtml(title)}</div>
         ${renderSection("Manifest Checks", mReport)}
         ${nReport ? renderSection("Network Graph Checks", nReport) : ""}
       `;
     }
 
     async function validateLocalDocPilot() {
-      const url = new URL("../../agent-manifest.json", window.location.href).toString();
-      siteUrlInput.value = url;
-      const res = await validateAgentSiteUrl(url);
-      manifestInput.value = JSON.stringify(res.manifest, null, 2);
-      if (res.networkReports[0]) {
-        const netRes = await fetch(res.networkReports[0].url);
-        networkInput.value = JSON.stringify(await netRes.json(), null, 2);
+      try {
+        const url = new URL("../../agent-manifest.json", window.location.href).toString();
+        siteUrlInput.value = url;
+        const res = await validateAgentSiteUrl(url);
+        manifestInput.value = JSON.stringify(res.manifest, null, 2);
+        if (res.networkReports[0]) {
+          const netRes = await fetch(res.networkReports[0].url);
+          if (netRes.ok) {
+            networkInput.value = JSON.stringify(await netRes.json(), null, 2);
+          }
+        }
+        renderReport(`Live URL audit: ${res.manifestUrl}`, res.manifestReport, res.networkReports[0] || null);
+      } catch (err) {
+        reportOutput.style.display = "block";
+        reportOutput.innerHTML = `<span class="badge fail">Fetch Error</span> ${escapeHtml(err?.message || String(err))}`;
       }
-      renderReport(`Live URL audit: ${res.manifestUrl}`, res.manifestReport, res.networkReports[0] || null);
     }
 
     document.getElementById("load-local-btn").addEventListener("click", validateLocalDocPilot);
@@ -181,7 +196,7 @@
         renderReport(`Live URL audit: ${res.manifestUrl}`, res.manifestReport, res.networkReports[0] || null);
       } catch (err) {
         reportOutput.style.display = "block";
-        reportOutput.innerHTML = `<span class="badge fail">Fetch Error</span> ${err.message}`;
+        reportOutput.innerHTML = `<span class="badge fail">Fetch Error</span> ${escapeHtml(err?.message || String(err))}`;
       }
     });
 
@@ -197,7 +212,7 @@
         renderReport("Manual JSON Validation", mReport, nReport);
       } catch (err) {
         reportOutput.style.display = "block";
-        reportOutput.innerHTML = `<span class="badge fail">JSON Parse Error</span> ${err.message}`;
+        reportOutput.innerHTML = `<span class="badge fail">JSON Parse Error</span> ${escapeHtml(err?.message || String(err))}`;
       }
     });
 

@@ -17,9 +17,21 @@ export const DEFAULT_BYOK_PROFILE = {
   apiKey: ""
 };
 
+function getBrowserStorage() {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Cross-origin / sandboxed iframes or strict cookie settings may block localStorage
+  }
+  return null;
+}
+
 export function loadInferenceProfile() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const storage = getBrowserStorage();
+    const raw = storage ? storage.getItem(STORAGE_KEY) : null;
     if (!raw) return { ...DEFAULT_BYOK_PROFILE };
     const parsed = JSON.parse(raw);
     return {
@@ -42,12 +54,20 @@ export function saveInferenceProfile(profile) {
     model: (profile.model || DEFAULT_BYOK_PROFILE.model).trim(),
     apiKey: (profile.apiKey || "").trim()
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+  try {
+    getBrowserStorage()?.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+  } catch {
+    // Ignore storage quota or sandbox restrictions; keep in-memory profile active
+  }
   return sanitized;
 }
 
 export function clearInferenceCredentials() {
-  localStorage.removeItem(STORAGE_KEY);
+  try {
+    getBrowserStorage()?.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore sandbox storage restrictions
+  }
   return { ...DEFAULT_BYOK_PROFILE };
 }
 
@@ -158,6 +178,19 @@ function detectDocumentCategory(text) {
   return "general_bureaucracy";
 }
 
+export function extractContactPhone(documentText) {
+  const labeled = documentText.match(
+    /(?:Tel(?:efon)?|Phone|Telephone|Fax)[.:]?\s*(\+?(?:\(\d{2,5}\)|\d)[\d\s\-()/]{6,20}\d)/i
+  );
+  if (labeled) {
+    return labeled[1].trim();
+  }
+  const direct = documentText.match(
+    /(?:\+\d{1,3}[\s\-()]?\d[\d\s\-()]{6,18}\d|\(\d{2,5}\)[\s\-]?\d{3,4}[\s\-]?\d{3,6})/
+  );
+  return direct ? direct[0].trim() : null;
+}
+
 function extractMatches(text, regex) {
   const out = [];
   let m;
@@ -220,7 +253,7 @@ export function runDemoExtractor(documentText) {
   };
 
   const emailMatch = documentText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-  const phoneMatch = documentText.match(/(?:\+\d{1,3}[\s\-()]?\d[\d\s\-()]{6,18}\d|\(\d{2,5}\)[\s\-]?\d{3,4}[\s\-]?\d{3,6})/);
+  const phone = extractContactPhone(documentText);
 
   return {
     category,
@@ -231,7 +264,7 @@ export function runDemoExtractor(documentText) {
     amounts_due: amountsDue.length > 0 ? amountsDue : [{ amount: "Not explicitly stated", label: "Financial Exposure" }],
     deadlines,
     reference_dates: referenceDates,
-    contact_info: [emailMatch?.[0], phoneMatch?.[0]].filter(Boolean).join(" | ") || "See official letterhead / portal",
+    contact_info: [emailMatch?.[0], phone].filter(Boolean).join(" | ") || "See official letterhead / portal",
     summary: `Identified a ${docLabels[category]} from ${senderMatch ? senderMatch[1].trim() : defaultSenders[category]} with ${amountsDue.length} monetary figure(s) and ${deadlines.length} key deadline(s) requiring timely action.`
   };
 }

@@ -120,12 +120,13 @@ export class PeerAgentLoader {
       throw new Error(`Peer network '${target.networkName}' failed MVP 0.3 validation: ${networkValidation.errors.map((e) => e.message).join("; ")}`);
     }
 
+    const workerCount = peerNetwork.tools.filter((t) => t.name !== entry.front_man).length || peerNetwork.tools.length;
     this.onTrace({
       type: "peer_loaded",
       origin: target.origin,
       network: target.networkName,
       frontMan: entry.front_man,
-      agentCount: peerNetwork.tools.length,
+      agentCount: workerCount,
       slyDataForwarded: "NONE (deny-by-default)",
       routerInherited: "CALLER_ACTIVE_ROUTER (peer manifest router ignored)"
     });

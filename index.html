@@ -112,7 +112,7 @@
         <div class="panel-header">
           <div>
             <h2>Interactive Mock Enterprise Invoice Portal</h2>
-            <p class="panel-sub">Live DOM form target — Executor highlights &amp; fills fields; Safety Auditor guards Submit.</p>
+            <p class="panel-sub">Live DOM form target — Executor highlights &amp; fills fields; Safety Auditor guards Submit. Simulated in-browser only (no real invoice or payment is sent).</p>
           </div>
           <span id="portal-status-badge" class="pill pill-neutral">Ready for Demo</span>
         </div>
@@ -430,7 +430,7 @@
               <input id="peer-url-input" type="url" placeholder="https://peer.example/docpilot_network" />
               <button id="load-peer-btn" class="btn btn-secondary" type="button">Inspect Peer</button>
             </div>
-            <div id="peer-result-box" class="peer-result muted">Tip: Try testing with this site's own URL (<code>window.location.origin + "/docpilot_network"</code>) to preview the Consent Card flow.</div>
+            <div id="peer-result-box" class="peer-result muted">Tip: Pre-filled with this deployment's peer URL (<code>new URL("./docpilot_network", location.href).href</code>) so you can preview the Consent Card flow in 1 click.</div>
           </div>
 
           <div class="subcard">

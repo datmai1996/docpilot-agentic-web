@@ -15,9 +15,10 @@ export const SITE_ACTIONS = [
       required: []
     },
     handler() {
-      const textarea = document.getElementById("document-input");
-      const langSelect = document.getElementById("target-language");
-      const toneSelect = document.getElementById("response-tone");
+      const doc = typeof document !== "undefined" ? document : null;
+      const textarea = doc ? doc.getElementById("document-input") : null;
+      const langSelect = doc ? doc.getElementById("target-language") : null;
+      const toneSelect = doc ? doc.getElementById("response-tone") : null;
       return {
         ok: true,
         document_text: textarea ? textarea.value : "",
@@ -122,12 +123,16 @@ export function getSiteAction(name) {
 export function validateActionArgs(action, args) {
   if (!action) return { ok: false, reason: "Unknown site action." };
   const required = action.schema?.required || [];
-  if (args === null || typeof args !== "object") {
+  if (args === null || typeof args !== "object" || Array.isArray(args)) {
     return { ok: false, reason: "Action arguments must be an object." };
   }
+  const props = action.schema?.properties || {};
   for (const key of required) {
-    if (!(key in args) || args[key] === undefined) {
+    if (!(key in args) || args[key] === undefined || args[key] === null) {
       return { ok: false, reason: `Missing required argument '${key}' for site action '${action.name}'.` };
+    }
+    if (props[key]?.type === "object" && (typeof args[key] !== "object" || Array.isArray(args[key]))) {
+      return { ok: false, reason: `Argument '${key}' for site action '${action.name}' must be an object.` };
     }
   }
   return { ok: true };
