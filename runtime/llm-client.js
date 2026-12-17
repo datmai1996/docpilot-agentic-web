@@ -220,7 +220,7 @@ export function runDemoExtractor(documentText) {
   };
 
   const emailMatch = documentText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-  const phoneMatch = documentText.match(/\+?\d[\d\s\-()]{7,18}\d/);
+  const phoneMatch = documentText.match(/(?:\+\d{1,3}[\s\-()]?\d[\d\s\-()]{6,18}\d|\(\d{2,5}\)[\s\-]?\d{3,4}[\s\-]?\d{3,6})/);
 
   return {
     category,

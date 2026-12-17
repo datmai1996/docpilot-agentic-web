@@ -252,7 +252,7 @@ export const EMBEDDED_NETWORK = {
           ]
         }
       },
-      "instructions": "Extract only facts explicitly stated in the document text. Return strict JSON matching the output schema with sender, document_type, jurisdiction, reference_numbers, amounts_due (amount, currency, label), deadlines (date, label, days_remaining_hint), contact_info, and a 2-sentence plain-language summary.",
+      "instructions": "Extract only facts explicitly stated in the document text. Exclude header issue dates from action deadlines, and clearly separate payment deadlines from statutory objection/appeal deadlines (e.g. Payment Deadline vs Objection Deadline / Einspruch). Return strict JSON matching the output schema with sender, document_type, jurisdiction, reference_numbers, amounts_due (amount, currency, label), deadlines (date, kind, label, days_remaining_hint), contact_info, and a 2-sentence plain-language summary.",
       "tools": []
     },
     {
@@ -381,7 +381,7 @@ export const EMBEDDED_NETWORK = {
           ]
         }
       },
-      "instructions": "Draft a clear, authoritative, formal letter in the requested target_language and response_tone. Reference all exact reference_numbers, amounts, and deadlines from extracted_fields. Address every CRITICAL and HIGH finding from risk_analysis. Include clear bracketed placeholders only for personal details not present in the source document (e.g. [Your Full Name], [Your Address]).",
+      "instructions": "Draft a clear, authoritative, formal letter in the requested target_language and response_tone. Reference all exact reference_numbers, amounts, and deadlines from extracted_fields: when response_tone is formal_appeal, use the statutory objection/appeal deadline as the filing deadline (and separately request a stay of execution for any earlier payment deadline if both exist). Address every CRITICAL and HIGH finding from risk_analysis. Include clear bracketed placeholders only for personal details not present in the source document (e.g. [Your Full Name], [Your Address]).",
       "tools": []
     }
   ]

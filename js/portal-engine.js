@@ -718,6 +718,17 @@ export class PortalPipelineController {
 
   async handleManualReaudit() {
     const values = this.readPortalFormValues();
+    const missingLabels = PORTAL_FIELD_SPEC
+      .filter((s) => !String(values[s.key] || "").trim())
+      .map((s) => s.label);
+    const populatedCount = PORTAL_FIELD_SPEC.length - missingLabels.length;
+    this.setStage("executor", {
+      state: "done",
+      progress: 100,
+      stepText: `${populatedCount} / ${PORTAL_FIELD_SPEC.length} DOM fields populated${missingLabels.length ? ` · Missing: ${missingLabels.join(", ")}` : ""}`,
+      confidence: this.currentScenario?.executorConfidence ?? 98.1,
+      statusLabel: "Done"
+    });
     this.audit.log({
       agent: "User",
       action: "user_field_fix",
