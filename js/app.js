@@ -117,6 +117,10 @@ function renderExtraction(extracted) {
     .map((d) => `<div><strong>${escapeHtml(d.date)}</strong> <span class="muted">— ${escapeHtml(d.label || "Deadline")}</span></div>`)
     .join("");
 
+  const referenceDatesHtml = (extracted.reference_dates || [])
+    .map((d) => `<div><strong>${escapeHtml(d.date)}</strong> <span class="muted">— ${escapeHtml(d.label)}</span></div>`)
+    .join("");
+
   extractionOutput.innerHTML = `
     <div class="kv-grid">
       <div class="kv-card">
@@ -143,6 +147,11 @@ function renderExtraction(extracted) {
         <div class="kv-label">Deadlines</div>
         <div class="kv-value">${deadlinesHtml || "None detected"}</div>
       </div>
+      ${referenceDatesHtml ? `
+      <div class="kv-card">
+        <div class="kv-label">Reference dates (not deadlines)</div>
+        <div class="kv-value">${referenceDatesHtml}</div>
+      </div>` : ""}
     </div>
     <div class="summary-box">${escapeHtml(extracted.summary || "")}</div>
   `;

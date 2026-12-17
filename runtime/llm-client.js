@@ -1,3 +1,5 @@
+import { extractDemoDates, selectDemoDeadline } from "./demo-deadlines.js";
+
 /**
  * DocPilot AI — Pluggable Inference Client (Demo Mode + BYOK OpenAI-Compatible)
  * Implements Open Agentic Web MVP Profile 0.3 Section 4 (Pluggable Inference & Credential Handling).
@@ -189,11 +191,7 @@ export function runDemoExtractor(documentText) {
     label: i === 0 ? "Primary Claimed Balance / Charge" : `Additional Amount #${i + 1}`
   }));
 
-  // Extract dates
-  const rawDates = extractMatches(
-    documentText,
-    /\b(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})\b/gi
-  );
+  const { deadlines, referenceDates } = extractDemoDates(documentText);
 
   // Extract sender line
   const senderMatch = documentText.match(/^(?:From|Sender|Authority|Issuer|Landlord|Provider):\s*(.+)$/im);
@@ -221,23 +219,6 @@ export function runDemoExtractor(documentText) {
     general_bureaucracy: "General Administrative Law"
   };
 
-  const deadlines = rawDates.slice(0, 3).map((d, idx) => ({
-    date: d,
-    label: idx === 0 ? "Primary Action / Payment Deadline" : idx === 1 ? "Statutory Appeal / Opt-Out Window" : "Reference Date",
-    urgency: idx === 0 ? "URGENT" : "IMPORTANT"
-  }));
-
-  if (deadlines.length === 0) {
-    const dayWindow = documentText.match(/within\s+(\d+)\s+days/i);
-    if (dayWindow) {
-      deadlines.push({
-        date: `Within ${dayWindow[1]} calendar days of receipt`,
-        label: "Stated Response Window",
-        urgency: Number(dayWindow[1]) <= 14 ? "URGENT" : "IMPORTANT"
-      });
-    }
-  }
-
   const emailMatch = documentText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
   const phoneMatch = documentText.match(/\+?\d[\d\s\-()]{7,18}\d/);
 
@@ -249,6 +230,7 @@ export function runDemoExtractor(documentText) {
     reference_numbers: uniqueRefs.length > 0 ? uniqueRefs : ["REF-UNSPECIFIED"],
     amounts_due: amountsDue.length > 0 ? amountsDue : [{ amount: "Not explicitly stated", label: "Financial Exposure" }],
     deadlines,
+    reference_dates: referenceDates,
     contact_info: [emailMatch?.[0], phoneMatch?.[0]].filter(Boolean).join(" | ") || "See official letterhead / portal",
     summary: `Identified a ${docLabels[category]} from ${senderMatch ? senderMatch[1].trim() : defaultSenders[category]} with ${amountsDue.length} monetary figure(s) and ${deadlines.length} key deadline(s) requiring timely action.`
   };
@@ -362,7 +344,8 @@ export function runDemoRiskAnalyzer(documentText, extracted) {
 export function runDemoResponseDrafter(extracted, riskAnalysis, language = "en", tone = "formal_appeal") {
   const refStr = extracted.reference_numbers.join(", ");
   const amountStr = extracted.amounts_due[0]?.amount || "the stated amount";
-  const deadlineStr = extracted.deadlines[0]?.date || "the stated deadline";
+  const deadline = selectDemoDeadline(extracted.deadlines || [], tone);
+  const deadlineStr = deadline || ({ en: "verify in the original notice", de: "im Originalbescheid prüfen", fr: "à vérifier dans le document original", es: "verificar en el documento original", nl: "controleer in de oorspronkelijke kennisgeving" })[language] || "verify in the original notice";
   const topRisks = riskAnalysis.findings.slice(0, 2).map((f) => `- ${f.title}: ${f.impact}`).join("\n");
 
   const templates = {
@@ -509,7 +492,9 @@ Met vriendelijke groet,
     checklist: [
       "Replace all [bracketed] placeholders with your personal details.",
       `Verify reference ID (${refStr}) matches the original notice header.`,
-      `Send before ${deadlineStr} using registered mail (Einschreiben / Certified Mail) or official portal upload.`,
+      deadline
+        ? `Verify ${deadline} on the original notice and submit by the applicable cutoff via the official portal or tracked mail.`
+        : "Verify the applicable deadline in the original notice before submitting; the demo did not identify one for this response.",
       "Keep a PDF copy and timestamped proof of submission."
     ]
   };
