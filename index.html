@@ -38,13 +38,14 @@
           <p class="muted">
             Zero backend, zero paid API keys required. Test the live sequential <strong>Planner → Executor → Safety Auditor</strong> pipeline in 10 seconds using the 1-click demos below.
           </p>
+          <p id="demo-start-hint"><strong>Start with Demo B:</strong> See what fails, why submission is blocked, and what to correct.</p>
         </div>
         <div class="v04-demo-controls">
+          <button id="demo-anomaly-btn" class="btn btn-warning btn-lg" type="button" aria-describedby="demo-start-hint">
+            ⚠ Demo B: Anomaly Catch
+          </button>
           <button id="demo-clean-btn" class="btn btn-success btn-lg" type="button">
             ▶ Demo A: Clean Invoice
-          </button>
-          <button id="demo-anomaly-btn" class="btn btn-warning btn-lg" type="button">
-            ⚠ Demo B: Anomaly Catch
           </button>
           <button id="demo-reset-btn" class="btn btn-outline btn-sm" type="button">
             Reset
@@ -116,6 +117,8 @@
           <span id="portal-status-badge" class="pill pill-neutral">Ready for Demo</span>
         </div>
 
+        <div id="portal-anomaly-banner" class="alert alert-error hidden" role="alert"></div>
+
         <div class="source-invoice-box">
           <div class="kv-label">Incoming Source Document</div>
           <pre id="portal-source-preview" class="source-invoice-pre">Click Demo A (Clean Invoice) or Demo B (Anomaly Catch) to run the 3-agent browser-native pipeline.</pre>
@@ -170,7 +173,6 @@
             </div>
           </div>
 
-          <div id="portal-anomaly-banner" class="alert alert-error hidden" role="alert"></div>
           <div id="portal-submit-receipt" class="alert alert-success hidden" role="status"></div>
 
           <div class="portal-actions">

@@ -1187,3 +1187,31 @@ input:focus {
   max-width: 560px;
   border-color: rgba(245, 158, 11, 0.45);
 }
+
+/* Put the auditor's evidence before the form so judges can scan it immediately. */
+#portal-anomaly-banner {
+  margin-bottom: 14px;
+}
+
+.anomaly-amounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.anomaly-amounts > div {
+  padding: 8px 10px;
+  border: 1px solid rgba(252, 165, 165, 0.4);
+  border-radius: 6px;
+}
+
+.anomaly-amounts dt {
+  font-size: 0.76rem;
+}
+
+.anomaly-amounts dd {
+  margin: 4px 0 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

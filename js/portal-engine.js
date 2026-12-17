@@ -132,6 +132,7 @@ export function evaluatePortalSafety(values) {
         fieldKey: "totalAmount",
         domId: "portal-total-amount",
         code: "TOTAL_MISMATCH",
+        statedTotal: totalAmount.toFixed(2),
         expectedTotal: expectedTotal.toFixed(2),
         diff: diff.toFixed(2),
         message: `Total mismatch: Subtotal (${subtotal.toFixed(2)}) + Tax (${taxAmount.toFixed(2)}) = ${expectedTotal.toFixed(2)} EUR, but stated Total is ${totalAmount.toFixed(2)} EUR (delta ${diff > 0 ? "+" : ""}${diff.toFixed(2)} EUR).`
@@ -166,6 +167,52 @@ export function evaluatePortalSafety(values) {
         : null,
     confidence: anomalies.length === 0 ? 99.2 : Math.max(25, 95 - anomalies.length * 26.7)
   };
+}
+
+function formatEvidenceMoney(amount) {
+  return `${new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(amount))} EUR`;
+}
+
+export function renderBlockedEvidence(banner, anomalies, scenario) {
+  const make = (tag, className, value) => {
+    const node = banner.ownerDocument.createElement(tag);
+    if (className) node.className = className;
+    if (value) node.textContent = value;
+    return node;
+  };
+  const title = make("h3", "anomaly-title", "Submission blocked");
+  const list = make("ul", "anomaly-list");
+  const mismatch = anomalies.find(({code}) => code === "TOTAL_MISMATCH");
+  for (const {code, message} of anomalies) {
+    if (code === "TOTAL_MISMATCH") continue;
+    list.append(make("li", "", code === "MISSING_TAX_ID"
+      ? "VAT ID is missing. The highlighted field must be filled before submission."
+      : message));
+  }
+
+  const children = [title];
+  if (mismatch) {
+    const amounts = make("dl", "anomaly-amounts");
+    for (const [label, value] of [
+      ["Total on invoice", mismatch.statedTotal],
+      ["Recalculated (subtotal + tax)", mismatch.expectedTotal],
+      ["Difference", Math.abs(Number(mismatch.diff))]
+    ]) {
+      const pair = make("div");
+      pair.append(make("dt", "", label), make("dd", "", formatEvidenceMoney(value)));
+      amounts.append(pair);
+    }
+    children.push(amounts);
+  }
+  if (list.childElementCount) children.push(list);
+
+  const example = scenario === "anomaly" && anomalies.some(({code}) => code === "MISSING_TAX_ID")
+    ? "For this demo only, use the sample VAT ID GB842109431. "
+    : "";
+  children.push(make("p", "anomaly-hint",
+    `${example}Correct the highlighted fields, then select Re-Audit & Continue.`));
+  banner.replaceChildren(...children);
+  banner.classList.remove("hidden");
 }
 
 export class AuditTrailStore {
@@ -286,6 +333,8 @@ export class PortalPipelineController {
       if (input) {
         input.value = "";
         input.classList.remove("field-filling", "field-filled", "field-error");
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
       }
       const errEl = document.getElementById(`${spec.domId}-error`);
       if (errEl) {
@@ -334,7 +383,11 @@ export class PortalPipelineController {
   clearFieldErrors() {
     for (const spec of PORTAL_FIELD_SPEC) {
       const input = document.getElementById(spec.domId);
-      if (input) input.classList.remove("field-error");
+      if (input) {
+        input.classList.remove("field-error");
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+      }
       const errEl = document.getElementById(`${spec.domId}-error`);
       if (errEl) {
         errEl.textContent = "";
@@ -463,6 +516,7 @@ export class PortalPipelineController {
 
   async runSafetyAudit(token = this.runToken) {
     this.clearFieldErrors();
+    this.dom.anomalyBanner?.classList.add("hidden");
     this.isBlocked = false;
 
     this.setStage("auditor", {
@@ -493,6 +547,8 @@ export class PortalPipelineController {
         if (input) {
           input.classList.remove("field-filled");
           input.classList.add("field-error");
+          input.setAttribute("aria-invalid", "true");
+          input.setAttribute("aria-describedby", `${anomaly.domId}-error`);
         }
         const errEl = document.getElementById(`${anomaly.domId}-error`);
         if (errEl) {
@@ -532,18 +588,7 @@ export class PortalPipelineController {
       }
 
       if (this.dom.anomalyBanner) {
-        const listItems = auditResult.anomalies
-          .map((a) => `<li><strong>${a.code}:</strong> ${a.message}</li>`)
-          .join("");
-        const fixHint = auditResult.expectedTotal
-          ? `Edit the red fields above (e.g., enter Tax ID <code>GB842109431</code> and set Total Amount to <code>${auditResult.expectedTotal}</code>), then click <strong>Re-Audit &amp; Continue</strong>.`
-          : `Fix the highlighted red fields above, then click <strong>Re-Audit &amp; Continue</strong>.`;
-        this.dom.anomalyBanner.innerHTML = `
-          <div class="anomaly-title">Safety Auditor Blocked Submission</div>
-          <ul class="anomaly-list">${listItems}</ul>
-          <div class="anomaly-hint">${fixHint}</div>
-        `;
-        this.dom.anomalyBanner.classList.remove("hidden");
+        renderBlockedEvidence(this.dom.anomalyBanner, auditResult.anomalies, this.currentScenario?.id);
       }
       return;
     }
