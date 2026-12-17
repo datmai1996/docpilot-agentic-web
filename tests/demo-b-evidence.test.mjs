@@ -41,3 +41,28 @@ test("Clean invoice passes and neither correction alone clears Demo B", () => {
   assert.equal(evaluatePortalSafety({...values, totalAmount:"14875"}).passed, false);
   assert.equal(evaluatePortalSafety({...values, taxId:"GB842109431", totalAmount:"14875"}).passed, true);
 });
+
+test("executor counts populated inputs rather than attempted writes", async () => {
+  const { PortalPipelineController, PORTAL_FIELD_SPEC } = await import("../js/portal-engine.js");
+  const elements = new Map(PORTAL_FIELD_SPEC.map(({domId}) => {
+    const input = new Element("input");
+    input.removeAttribute = () => {};
+    input.setAttribute = () => {};
+    return [domId, input];
+  }));
+  const restore = globalThis.document;
+  globalThis.document = {getElementById: (id) => elements.get(id)};
+  try {
+    let step;
+    const controller = new PortalPipelineController({}, {
+      onStageUpdate: (stage, state) => {if (stage === "executor") step = state.stepText;}
+    });
+    await controller.runDemo("anomaly");
+    assert.equal(step, "8 / 9 DOM fields populated · Missing: Vendor Tax / VAT ID");
+    await controller.runDemo("clean");
+    assert.equal(step, "9 / 9 DOM fields populated");
+  } finally {
+    if (restore) globalThis.document = restore;
+    else delete globalThis.document;
+  }
+});

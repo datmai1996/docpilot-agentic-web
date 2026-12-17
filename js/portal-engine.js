@@ -465,11 +465,16 @@ export class PortalPipelineController {
       statusLabel: "Running"
     });
 
+    let populatedCount = 0;
+    const missingLabels = [];
     for (let i = 0; i < PORTAL_FIELD_SPEC.length; i += 1) {
       if (token !== this.runToken) return;
       const spec = PORTAL_FIELD_SPEC[i];
       const input = document.getElementById(spec.domId);
       const val = demo.fields[spec.key] ?? "";
+      const filled = Boolean(input && val.trim());
+      if (filled) populatedCount += 1;
+      else missingLabels.push(spec.label);
 
       if (input) {
         input.classList.add("field-filling");
@@ -480,7 +485,7 @@ export class PortalPipelineController {
       this.setStage("executor", {
         state: "running",
         progress: pct,
-        stepText: `${i + 1} / ${PORTAL_FIELD_SPEC.length} filled: ${spec.label}`,
+        stepText: `${populatedCount} / ${PORTAL_FIELD_SPEC.length} filled · ${spec.label}${filled ? "" : " missing"}`,
         confidence: demo.executorConfidence,
         statusLabel: "Filling DOM"
       });
@@ -489,8 +494,8 @@ export class PortalPipelineController {
         agent: "Executor",
         action: "dom_fill_field",
         field: spec.key,
-        detail: val ? `Set "${val}"` : "(empty — missing in source document)",
-        status: val ? "FILLED" : "WARNING"
+        detail: filled ? `Set "${val}"` : input ? "(empty — missing in source document)" : "(target field not found)",
+        status: filled ? "FILLED" : "WARNING"
       });
 
       await sleep(110);
@@ -498,14 +503,14 @@ export class PortalPipelineController {
 
       if (input) {
         input.classList.remove("field-filling");
-        if (val) input.classList.add("field-filled");
+        if (filled) input.classList.add("field-filled");
       }
     }
 
     this.setStage("executor", {
       state: "done",
       progress: 100,
-      stepText: "9 / 9 DOM fields populated",
+      stepText: `${populatedCount} / ${PORTAL_FIELD_SPEC.length} DOM fields populated${missingLabels.length ? ` · Missing: ${missingLabels.join(", ")}` : ""}`,
       confidence: demo.executorConfidence,
       statusLabel: "Done"
     });
