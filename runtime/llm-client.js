@@ -71,6 +71,174 @@ export function clearInferenceCredentials() {
   return { ...DEFAULT_BYOK_PROFILE };
 }
 
+/**
+ * Auto-detect known Open Agentic Web provider endpoints from API key prefixes.
+ */
+export function detectProviderFromKey(rawKey) {
+  const key = String(rawKey || "").trim();
+  if (!key) return null;
+  if (key.startsWith("otk_v1_eu_")) {
+    return { providerId: "otari", baseUrl: "https://eu.api.otari.ai/api/v1", model: "alibaba/qwen3.8-flash" };
+  }
+  if (key.startsWith("otk_")) {
+    return { providerId: "otari", baseUrl: "https://api.otari.ai/api/v1", model: "alibaba/qwen3.8-flash" };
+  }
+  if (key.startsWith("sk-or-")) {
+    return { providerId: "openrouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" };
+  }
+  if (key.startsWith("sk-ant-")) {
+    return { providerId: "anthropic", baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-6" };
+  }
+  if (key.startsWith("AIza")) {
+    return { providerId: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "models/gemini-3.8-flash" };
+  }
+  if (key.startsWith("gsk_")) {
+    return { providerId: "groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" };
+  }
+  if (key.startsWith("hf_")) {
+    return { providerId: "huggingface", baseUrl: "https://router.huggingface.co/v1", model: "Qwen/Qwen2.5-72B-Instruct" };
+  }
+  if (key.startsWith("sk-")) {
+    return { providerId: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" };
+  }
+  return null;
+}
+
+function parseToolArgs(rawArgs) {
+  if (rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)) return rawArgs;
+  if (typeof rawArgs !== "string" || !rawArgs.trim()) return {};
+  try {
+    const parsed = JSON.parse(rawArgs);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseSseChatCompletion(sseText) {
+  let text = "";
+  const pieces = [];
+  let model = null;
+  for (const block of String(sseText || "").replace(/\r\n/g, "\n").split("\n\n")) {
+    const dataLines = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trim());
+      }
+    }
+    if (!dataLines.length) continue;
+    const payload = dataLines.join("\n");
+    if (payload === "[DONE]") continue;
+    let chunk;
+    try {
+      chunk = JSON.parse(payload);
+    } catch {
+      continue;
+    }
+    if (chunk?.model) model = chunk.model;
+    for (const choice of chunk?.choices || []) {
+      const delta = choice?.delta || {};
+      if (typeof delta.content === "string") {
+        text += delta.content;
+      }
+      for (const tc of delta.tool_calls || []) {
+        const idx = typeof tc.index === "number" ? tc.index : 0;
+        if (!pieces[idx]) {
+          pieces[idx] = { id: "", name: "", arguments: "" };
+        }
+        if (tc.id) pieces[idx].id = tc.id;
+        if (tc.function?.name) pieces[idx].name += tc.function.name;
+        if (tc.function?.arguments) pieces[idx].arguments += tc.function.arguments;
+      }
+    }
+  }
+  const toolCalls = pieces
+    .filter(Boolean)
+    .map((p, i) => ({
+      id: p.id || `call_${i + 1}`,
+      name: p.name,
+      rawArguments: p.arguments || "{}",
+      args: parseToolArgs(p.arguments)
+    }));
+  return { text, toolCalls, model };
+}
+
+/**
+ * Call an OpenAI-compatible /chat/completions endpoint with full function/tool-calling support.
+ * Supports both JSON and Server-Sent Events (SSE) responses.
+ */
+export async function callByokChatWithTools({ profile, messages, tools = [], signal }) {
+  if (!profile.baseUrl) {
+    throw new Error("BYOK mode requires a valid Router Base URL.");
+  }
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/i.test(profile.baseUrl);
+  if (!profile.apiKey && !isLocal) {
+    throw new Error("BYOK mode requires an API key for non-local routers.");
+  }
+
+  const endpoint = `${profile.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+  const headers = {
+    "Content-Type": "application/json"
+  };
+  if (profile.apiKey) {
+    headers["Authorization"] = `Bearer ${profile.apiKey}`;
+  }
+  if (/api\.anthropic\.com/i.test(profile.baseUrl)) {
+    headers["anthropic-version"] = "2023-06-01";
+    headers["anthropic-dangerous-direct-browser-access"] = "true";
+  }
+
+  const body = {
+    model: profile.model || "gpt-4o-mini",
+    messages
+  };
+  if (Array.isArray(tools) && tools.length > 0) {
+    body.tools = tools;
+  }
+
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    signal,
+    body: JSON.stringify(body)
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => "");
+    throw new Error(`LLM Router error (${response.status}): ${errText.slice(0, 200) || response.statusText}`);
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  const rawBody = await response.text();
+  if (contentType.includes("text/event-stream") || rawBody.trimStart().startsWith("data:")) {
+    const parsedSse = parseSseChatCompletion(rawBody);
+    return {
+      text: parsedSse.text,
+      toolCalls: parsedSse.toolCalls,
+      usage: null,
+      model: parsedSse.model || profile.model
+    };
+  }
+
+  const data = JSON.parse(rawBody);
+  const msg = data?.choices?.[0]?.message || {};
+  const toolCalls = Array.isArray(msg.tool_calls)
+    ? msg.tool_calls.map((tc, i) => ({
+        id: tc.id || `call_${i + 1}`,
+        name: tc.function?.name || "",
+        rawArguments: tc.function?.arguments || "{}",
+        args: parseToolArgs(tc.function?.arguments)
+      }))
+    : [];
+
+  return {
+    text: typeof msg.content === "string" ? msg.content : "",
+    toolCalls,
+    usage: data?.usage || null,
+    model: data?.model || profile.model
+  };
+}
+
 function extractJsonFromText(raw) {
   const trimmed = String(raw || "").trim();
   const unfenced = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
@@ -106,6 +274,10 @@ export async function callByokJson({ profile, systemPrompt, userPayload, signal 
   };
   if (profile.apiKey) {
     headers["Authorization"] = `Bearer ${profile.apiKey}`;
+  }
+  if (/api\.anthropic\.com/i.test(profile.baseUrl)) {
+    headers["anthropic-version"] = "2023-06-01";
+    headers["anthropic-dangerous-direct-browser-access"] = "true";
   }
 
   const messages = [

@@ -6,6 +6,7 @@
   <title>DocPilot AI v0.4 — Judge-Ready Edition</title>
   <meta name="description" content="DocPilot AI v0.4 (Judge-Ready Edition): Browser-native 3-Agent pipeline (Planner, Executor, Safety Auditor) with Interactive Enterprise Portal, HITL Safety Gate, and Exportable Audit Trail." />
   <link rel="agent-manifest" href="./agent-manifest.json" type="application/json" />
+  <style>.hidden,[hidden]{display:none!important}</style>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -277,6 +278,29 @@
           <div class="agent-desc" data-agent-msg>Generates formal multilingual replies</div>
         </div>
       </div>
+
+      <!-- Interactive OAW Agent Copilot & BYOK Tool-Calling Console -->
+      <div class="agent-copilot-box" id="agent-copilot-panel" aria-label="Interactive Agent Copilot">
+        <div class="agent-copilot-top">
+          <div>
+            <strong>Live Agent Copilot (<code>docpilot_orchestrator</code>)</strong>
+            <span class="muted"> — Chat directly with the published network (Zero-Key Demo or BYOK OpenAI/Otari/OpenRouter tool-calling).</span>
+          </div>
+          <div class="agent-keybar">
+            <label class="sr-only" for="inline-byok-key">BYOK API Key</label>
+            <input id="inline-byok-key" type="password" data-agent-check="key" placeholder="Optional BYOK API Key (sk-... / otk_...)" autocomplete="off" />
+            <button id="inline-byok-save" class="btn btn-secondary btn-sm" type="button" data-agent-check="key-save">Save Key</button>
+          </div>
+        </div>
+        <div id="agent-chat-log" class="agent-chat-log" role="log" aria-live="polite">
+          <div class="agent-chat-msg bot">DocPilot Orchestrator ready. Ask me to inspect the active document, audit clause risks, draft a reply, or submit a verified invoice (protected by HITL Safety Gate).</div>
+        </div>
+        <div class="agent-chat-inputbar">
+          <label class="sr-only" for="agent-chat-input">Message to DocPilot Orchestrator</label>
+          <textarea id="agent-chat-input" rows="2" data-agent-check="input" placeholder="Ask DocPilot AI to analyze the active document or invoke a site action…"></textarea>
+          <button id="agent-chat-send" class="btn btn-primary" type="button" data-agent-check="send">Send</button>
+        </div>
+      </div>
     </section>
 
     <!-- Main Workspace Grid -->
@@ -466,7 +490,7 @@ const res = await window.OpenAgenticWeb.invoke({
   </footer>
 
   <!-- BYOK / Inference Settings Modal -->
-  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div id="settings-modal" class="modal-backdrop hidden" hidden role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="settings-title">Pluggable Inference &amp; BYOK Settings</h3>
@@ -511,21 +535,21 @@ const res = await window.OpenAgenticWeb.invoke({
   </div>
 
   <!-- Peer Cross-Origin Consent Card Modal (MVP Spec Section 3.2.4 & 5) -->
-  <div id="consent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+  <div id="consent-modal" class="modal-backdrop hidden" hidden role="dialog" aria-modal="true" aria-labelledby="consent-title">
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="consent-title">Cross-Origin Peer Consent Card</h3>
       </div>
       <div class="modal-body" id="consent-body"></div>
       <div class="modal-footer">
-        <button id="consent-deny-btn" class="btn btn-outline btn-sm" type="button">Decline</button>
+        <button id="consent-deny-btn" class="btn btn-outline btn-sm" type="button" data-d="decline">Decline</button>
         <button id="consent-approve-btn" class="btn btn-primary btn-sm" type="button">Approve for This Session</button>
       </div>
     </div>
   </div>
 
   <!-- Human-in-the-Loop (HITL) Safety Gate Modal (v0.4) -->
-  <div id="hitl-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="hitl-title">
+  <div id="hitl-modal" class="modal-backdrop hidden" hidden role="dialog" aria-modal="true" aria-labelledby="hitl-title">
     <div class="modal-card modal-card-hitl">
       <div class="modal-header">
         <h3 id="hitl-title">🛡 Human-in-the-Loop (HITL) Safety Gate</h3>
@@ -533,7 +557,7 @@ const res = await window.OpenAgenticWeb.invoke({
       </div>
       <div class="modal-body" id="hitl-summary-body"></div>
       <div class="modal-footer">
-        <button id="hitl-cancel-btn" class="btn btn-outline btn-sm" type="button">Cancel &amp; Review</button>
+        <button id="hitl-cancel-btn" class="btn btn-outline btn-sm" type="button" data-d="decline">Cancel &amp; Review</button>
         <button id="hitl-approve-btn" class="btn btn-success btn-sm" type="button">Approve &amp; Submit Invoice</button>
       </div>
     </div>

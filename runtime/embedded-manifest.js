@@ -28,7 +28,7 @@ export const EMBEDDED_MANIFEST = {
   ],
   "llm_router": {
     "base_url": "https://api.openai.com/v1",
-    "mock": true,
+    "mock": false,
     "byok_router": "https://api.openai.com/v1",
     "supported_providers": [
       {
@@ -109,8 +109,23 @@ export const EMBEDDED_MANIFEST = {
       "populate_extraction_panel",
       "highlight_risk_clauses",
       "populate_draft_response",
-      "export_case_bundle"
-    ]
+      "export_case_bundle",
+      "submit_portal_invoice"
+    ],
+    "effects": {
+      "read": [
+        "get_active_document",
+        "export_case_bundle"
+      ],
+      "write": [
+        "populate_extraction_panel",
+        "highlight_risk_clauses",
+        "populate_draft_response"
+      ],
+      "irreversible": [
+        "submit_portal_invoice"
+      ]
+    }
   }
 };
 

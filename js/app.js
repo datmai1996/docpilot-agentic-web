@@ -21,6 +21,12 @@ function getDefaultPeerNetworkUrl() {
   return new URL("../docpilot_network", import.meta.url).toString();
 }
 
+function setModalOpen(modalEl, isOpen) {
+  if (!modalEl) return;
+  modalEl.classList.toggle("hidden", !isOpen);
+  modalEl.hidden = !isOpen;
+}
+
 // DOM References
 const specStatusPill = document.getElementById("spec-status-pill");
 const modePill = document.getElementById("mode-pill");
@@ -70,9 +76,17 @@ const peerUrlInput = document.getElementById("peer-url-input");
 const loadPeerBtn = document.getElementById("load-peer-btn");
 const peerResultBox = document.getElementById("peer-result-box");
 
+// Interactive Agent Copilot & Inline BYOK Key Bar
+const inlineByokKey = document.getElementById("inline-byok-key");
+const inlineByokSave = document.getElementById("inline-byok-save");
+const agentChatLog = document.getElementById("agent-chat-log");
+const agentChatInput = document.getElementById("agent-chat-input");
+const agentChatSend = document.getElementById("agent-chat-send");
+
 let latestDraft = null;
 let activeConsentCleanup = null;
 let activeHitlCleanup = null;
+let chatBusy = false;
 
 function setAgentCardStatus(agentName, state, message) {
   const card = document.querySelector(`.agent-card[data-agent="${agentName}"]`);
@@ -236,11 +250,11 @@ function requestUserConsent(details) {
         </div>
       </div>
     `;
-    consentModal.classList.remove("hidden");
+    setModalOpen(consentModal, true);
 
     const cleanup = (decision) => {
       activeConsentCleanup = null;
-      consentModal.classList.add("hidden");
+      setModalOpen(consentModal, false);
       consentApproveBtn.onclick = null;
       consentDenyBtn.onclick = null;
       resolve(decision);
@@ -259,11 +273,16 @@ const runtime = new DocPilotRuntime({
   onExtraction: renderExtraction,
   onRiskAnalysis: renderRiskAnalysis,
   onDraftResponse: renderDraftResponse,
-  requestConsent: requestUserConsent
+  requestConsent: requestUserConsent,
+  requestHitlApproval: requestHitlModalApproval,
+  onPortalAgentSubmit: (values) => portalController.completeSubmission(values, 99.2)
 });
 
 function syncModePill() {
   const p = runtime.profile;
+  if (inlineByokKey && document.activeElement !== inlineByokKey) {
+    inlineByokKey.value = p.apiKey || "";
+  }
   if (p.mode === "byok") {
     modePill.className = "pill pill-success";
     modePill.textContent = `BYOK: ${p.model}`;
@@ -320,7 +339,7 @@ runBtn.addEventListener("click", async () => {
 
 exportBtn.addEventListener("click", () => {
   if (!runtime.lastRunResult) return;
-  runtime.dispatchSiteAction("export_case_bundle", { bundle: runtime.lastRunResult });
+  runtime.dispatchSiteAction("export_case_bundle", { bundle: runtime.lastRunResult, triggerDownload: true });
 });
 
 copyDraftBtn.addEventListener("click", async () => {
@@ -372,11 +391,17 @@ function syncSettingsModal() {
 
 openSettingsBtn.addEventListener("click", () => {
   syncSettingsModal();
-  settingsModal.classList.remove("hidden");
+  setModalOpen(settingsModal, true);
 });
-closeSettingsBtn.addEventListener("click", () => settingsModal.classList.add("hidden"));
+closeSettingsBtn.addEventListener("click", () => setModalOpen(settingsModal, false));
 modeSelect.addEventListener("change", () => {
   byokFields.classList.toggle("hidden", modeSelect.value !== "byok");
+});
+byokApiKey.addEventListener("input", () => {
+  if (byokApiKey.value.trim() && modeSelect.value !== "byok") {
+    modeSelect.value = "byok";
+    byokFields.classList.remove("hidden");
+  }
 });
 providerPresetSelect.addEventListener("change", () => {
   const preset = PROVIDER_PRESETS[providerPresetSelect.value];
@@ -395,12 +420,84 @@ saveSettingsBtn.addEventListener("click", () => {
   });
   syncModePill();
   errorBox.classList.add("hidden");
-  settingsModal.classList.add("hidden");
+  setModalOpen(settingsModal, false);
 });
 clearKeysBtn.addEventListener("click", () => {
   runtime.clearCredentials();
   syncSettingsModal();
   syncModePill();
+});
+
+// Inline BYOK Key Bar & Interactive Agent Copilot Chat
+function saveInlineByokKey() {
+  if (!inlineByokKey) return;
+  const key = inlineByokKey.value.trim();
+  if (key) {
+    runtime.updateInferenceProfile({
+      mode: "byok",
+      apiKey: key,
+      autoDetectProvider: true
+    });
+  } else {
+    runtime.updateInferenceProfile({
+      mode: "demo",
+      apiKey: ""
+    });
+  }
+  syncModePill();
+  syncSettingsModal();
+  errorBox.classList.add("hidden");
+  if (inlineByokSave) {
+    inlineByokSave.textContent = "Saved ✓";
+    setTimeout(() => {
+      inlineByokSave.textContent = "Save Key";
+    }, 1200);
+  }
+}
+
+inlineByokSave?.addEventListener("click", saveInlineByokKey);
+inlineByokKey?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    saveInlineByokKey();
+  }
+});
+
+function appendChatMessage(kind, text) {
+  if (!agentChatLog) return;
+  const msg = document.createElement("div");
+  msg.className = `agent-chat-msg ${kind}`;
+  msg.textContent = String(text ?? "");
+  agentChatLog.appendChild(msg);
+  agentChatLog.scrollTop = agentChatLog.scrollHeight;
+}
+
+async function handleAgentChatSend() {
+  if (!agentChatInput || chatBusy) return;
+  const text = agentChatInput.value.trim();
+  if (!text) return;
+  chatBusy = true;
+  if (agentChatSend) agentChatSend.disabled = true;
+  agentChatInput.value = "";
+  errorBox.classList.add("hidden");
+  appendChatMessage("user", text);
+  try {
+    const reply = await runtime.runChatTurn(text);
+    appendChatMessage("bot", reply);
+  } catch (err) {
+    appendChatMessage("error", err?.message || String(err));
+  } finally {
+    chatBusy = false;
+    if (agentChatSend) agentChatSend.disabled = false;
+  }
+}
+
+agentChatSend?.addEventListener("click", handleAgentChatSend);
+agentChatInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    handleAgentChatSend();
+  }
 });
 
 // Peer Discovery Button
@@ -594,11 +691,11 @@ function requestHitlModalApproval({ values, confidence }) {
       </div>
     `;
 
-    hitlModal.classList.remove("hidden");
+    setModalOpen(hitlModal, true);
 
     const close = (decision) => {
       activeHitlCleanup = null;
-      hitlModal.classList.add("hidden");
+      setModalOpen(hitlModal, false);
       if (hitlApproveBtn) hitlApproveBtn.onclick = null;
       if (hitlCancelBtn) hitlCancelBtn.onclick = null;
       resolve(decision);
@@ -674,12 +771,12 @@ document.addEventListener("keydown", (e) => {
   } else if (activeConsentCleanup) {
     activeConsentCleanup(false);
   } else if (settingsModal && !settingsModal.classList.contains("hidden")) {
-    settingsModal.classList.add("hidden");
+    setModalOpen(settingsModal, false);
   }
 });
 
 settingsModal?.addEventListener("click", (e) => {
-  if (e.target === settingsModal) settingsModal.classList.add("hidden");
+  if (e.target === settingsModal) setModalOpen(settingsModal, false);
 });
 consentModal?.addEventListener("click", (e) => {
   if (e.target === consentModal && activeConsentCleanup) activeConsentCleanup(false);

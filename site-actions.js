@@ -42,7 +42,7 @@ export const SITE_ACTIONS = [
       if (typeof callbacks?.onExtraction === "function") {
         callbacks.onExtraction(extracted);
       }
-      return { ok: true, rendered_fields: Object.keys(extracted || {}).length };
+      return { status: "succeeded", ok: true, rendered_fields: Object.keys(extracted || {}).length };
     }
   },
   {
@@ -61,6 +61,7 @@ export const SITE_ACTIONS = [
         callbacks.onRiskAnalysis(riskAnalysis);
       }
       return {
+        status: "succeeded",
         ok: true,
         overall_severity: riskAnalysis?.overall_severity || "LOW",
         findings_count: Array.isArray(riskAnalysis?.findings) ? riskAnalysis.findings.length : 0
@@ -83,6 +84,7 @@ export const SITE_ACTIONS = [
         callbacks.onDraftResponse(draft);
       }
       return {
+        status: "succeeded",
         ok: true,
         language: draft?.language || "en",
         character_count: (draft?.body || "").length
@@ -96,28 +98,92 @@ export const SITE_ACTIONS = [
     schema: {
       type: "object",
       properties: {
-        bundle: { type: "object" }
+        bundle: { type: "object", description: "Case bundle containing extracted fields, risk analysis, and draft." }
       },
       required: ["bundle"]
     },
-    handler({ bundle }) {
-      const json = JSON.stringify(bundle, null, 2);
-      const blob = new Blob([json], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `docpilot-case-${Date.now()}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return { ok: true, bytes: json.length };
+    handler({ bundle, triggerDownload = false }) {
+      const json = JSON.stringify(bundle || {}, null, 2);
+      if (triggerDownload && typeof document !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `docpilot-case-${Date.now()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      return { status: "succeeded", ok: true, bytes: json.length };
+    }
+  },
+  {
+    name: "submit_portal_invoice",
+    purpose: "Submits a verified invoice to the simulated Enterprise Invoice Portal after mandatory Human-in-the-Loop (HITL) Safety Gate confirmation.",
+    effect: "irreversible",
+    irreversible: true,
+    schema: {
+      type: "object",
+      properties: {
+        invoice_number: { type: "string", description: "Invoice identifier (e.g. INV-2026-8841)." },
+        vendor_name: { type: "string", description: "Vendor legal entity name." },
+        tax_id: { type: "string", description: "Vendor VAT or Tax ID." },
+        total_amount: { type: "string", description: "Total invoice amount due in EUR." }
+      },
+      required: ["invoice_number", "vendor_name", "tax_id", "total_amount"]
+    },
+    async handler(args, callbacks) {
+      const values = {
+        invoiceNumber: String(args.invoice_number ?? ""),
+        vendorName: String(args.vendor_name ?? ""),
+        taxId: String(args.tax_id ?? ""),
+        totalAmount: String(args.total_amount ?? ""),
+        subtotal: String(args.subtotal ?? args.total_amount ?? "0.00"),
+        taxAmount: String(args.tax_amount ?? "0.00")
+      };
+      let approved = false;
+      if (typeof callbacks?.requestHitlApproval === "function") {
+        approved = await callbacks.requestHitlApproval({ values, confidence: 99.2 });
+      } else if (typeof window !== "undefined" && typeof window.confirm === "function") {
+        approved = window.confirm(
+          `Submit invoice ${values.invoiceNumber} to Enterprise Invoice Portal for ${values.vendorName} (Tax ID: ${values.taxId}, Total: ${values.totalAmount} EUR)?`
+        );
+      }
+      if (!approved) {
+        return {
+          status: "cancelled",
+          ok: false,
+          reason: "The user declined submission at the Human-in-the-Loop Safety Gate."
+        };
+      }
+      if (typeof callbacks?.onPortalAgentSubmit === "function") {
+        callbacks.onPortalAgentSubmit(values);
+      }
+      return {
+        status: "submitted",
+        ok: true,
+        invoice_number: values.invoiceNumber,
+        vendor_name: values.vendorName,
+        total_amount: values.totalAmount
+      };
     }
   }
 ];
 
+export function stripSiteActionPrefix(name) {
+  const raw = String(name || "").trim();
+  for (const prefix of ["website_", "action:", "site_action:", "site_action_"]) {
+    if (raw.startsWith(prefix) && raw.length > prefix.length) {
+      return raw.slice(prefix.length);
+    }
+  }
+  return raw;
+}
+
 export function getSiteAction(name) {
-  return SITE_ACTIONS.find((a) => a.name === name) || null;
+  const bare = stripSiteActionPrefix(name);
+  return SITE_ACTIONS.find((a) => a.name === bare) || null;
 }
 
 export function validateActionArgs(action, args) {

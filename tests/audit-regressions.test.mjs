@@ -17,7 +17,7 @@ import {
   normalizeExtracted,
   normalizeRiskAnalysis
 } from "../runtime/agent-runtime.js";
-import { extractContactPhone, runDemoExtractor } from "../runtime/llm-client.js";
+import { detectProviderFromKey, extractContactPhone, runDemoExtractor } from "../runtime/llm-client.js";
 import { PeerAgentLoader } from "../runtime/peer-loader.js";
 import { EMBEDDED_MANIFEST, EMBEDDED_NETWORK } from "../runtime/embedded-manifest.js";
 import {
@@ -266,4 +266,93 @@ test("PeerAgentLoader preserves GitHub Pages subpath and bundled manifests match
   assert.equal(validateAgentManifest(diskManifest).score, 100);
   assert.equal(validateAgentNetwork(diskNetwork, diskManifest.networks[0].front_man).valid, true);
   assert.equal(validateAgentNetwork(diskNetwork, diskManifest.networks[0].front_man).score, 100);
+});
+
+test("detectProviderFromKey maps OAW Stage 1 key prefixes and runChatTurn enforces HITL on irreversible tool calls", async () => {
+  assert.equal(detectProviderFromKey("otk_stage1abc")?.baseUrl, "https://api.otari.ai/api/v1");
+  assert.equal(detectProviderFromKey("otk_v1_eu_stage1abc")?.baseUrl, "https://eu.api.otari.ai/api/v1");
+  assert.equal(detectProviderFromKey("sk-or-v1-stage1abc")?.baseUrl, "https://openrouter.ai/api/v1");
+  assert.equal(detectProviderFromKey("sk-ant-stage1abc")?.baseUrl, "https://api.anthropic.com/v1");
+  assert.equal(detectProviderFromKey("AIzastage1abc")?.baseUrl, "https://generativelanguage.googleapis.com/v1beta/openai");
+  assert.equal(detectProviderFromKey("gsk_stage1abc")?.baseUrl, "https://api.groq.com/openai/v1");
+  assert.equal(detectProviderFromKey("sk-proj-stage1abc")?.baseUrl, "https://api.openai.com/v1");
+
+  const prevFetch = globalThis.fetch;
+  let step = 0;
+  let hitlAskedWith = null;
+  let portalSubmitted = false;
+
+  try {
+    globalThis.fetch = async (url, opts = {}) => {
+      const urlStr = String(url);
+      if (urlStr.endsWith("agent-manifest.json")) {
+        return new Response(JSON.stringify(EMBEDDED_MANIFEST), { status: 200 });
+      }
+      if (urlStr.endsWith("docpilot_network.network.json")) {
+        return new Response(JSON.stringify(EMBEDDED_NETWORK), { status: 200 });
+      }
+      if (urlStr.endsWith("/chat/completions")) {
+        step += 1;
+        const body = JSON.parse(opts.body);
+        assert.ok(Array.isArray(body.tools) && body.tools.some((t) => t.function?.name === "website_submit_portal_invoice"));
+        if (step === 1) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: "call_1",
+                        type: "function",
+                        function: {
+                          name: "website_submit_portal_invoice",
+                          arguments: JSON.stringify({
+                            invoice_number: "INV-STAGE1",
+                            vendor_name: "Nordic Cloud",
+                            tax_id: "DE298412055",
+                            total_amount: "4998.00"
+                          })
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const toolMsg = body.messages.find((m) => m.role === "tool");
+        assert.match(toolMsg.content, /"status":"cancelled"/);
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "Submission cancelled per user decision." } }]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${urlStr}`);
+    };
+
+    const runtime = new DocPilotRuntime({
+      requestHitlApproval: async ({ values }) => {
+        hitlAskedWith = values;
+        return false; // Decline at HITL gate
+      },
+      onPortalAgentSubmit: () => {
+        portalSubmitted = true;
+      }
+    });
+    await runtime.init();
+    runtime.updateInferenceProfile({ mode: "byok", apiKey: "sk-proj-test123456", autoDetectProvider: true });
+
+    const reply = await runtime.runChatTurn("Submit the verified invoice.");
+    assert.equal(reply, "Submission cancelled per user decision.");
+    assert.equal(hitlAskedWith?.invoiceNumber, "INV-STAGE1");
+    assert.equal(portalSubmitted, false);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });

@@ -111,16 +111,16 @@
             return;
           }
           // Stage 1 safeguard: confirm irreversible/write actions triggered cross-origin unless explicitly approved
-          if (entry.effect === "write" && msg.confirmed !== true) {
+          if ((entry.effect === "write" || entry.effect === "irreversible") && msg.confirmed !== true) {
             const userOk = window.confirm(
-              `External origin (${replyOrigin}) requests write action "${entry.name}": ${entry.purpose}\n\nAllow?`
+              `External origin (${replyOrigin}) requests ${entry.effect} action "${entry.name}": ${entry.purpose}\n\nAllow?`
             );
             if (!userOk) {
-              respond({ ok: false, error: `User declined write action '${entry.name}'.` });
+              respond({ ok: false, status: "cancelled", error: `User declined ${entry.effect} action '${entry.name}'.` });
               return;
             }
           }
-          const result = entry.run(msg.args || msg.payload || {});
+          const result = await entry.run(msg.args || msg.payload || {});
           respond({ ok: true, action: entry.name, result, sly_data: {} });
           return;
         }

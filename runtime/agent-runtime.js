@@ -11,7 +11,9 @@ import {
   loadInferenceProfile,
   saveInferenceProfile,
   clearInferenceCredentials,
+  detectProviderFromKey,
   callByokJson,
+  callByokChatWithTools,
   runDemoExtractor,
   runDemoRiskAnalyzer,
   runDemoResponseDrafter
@@ -56,7 +58,7 @@ function normalizeDatedEntries(value, defaultLabel = "Deadline") {
       if (item && typeof item === "object") {
         const date = String(item.date ?? item.deadline ?? item.due_date ?? item.value ?? "").trim();
         const label = String(item.label ?? item.type ?? item.description ?? defaultLabel).trim() || defaultLabel;
-        return date ? { date, label } : null;
+        return date ? { ...item, date, label } : null;
       }
       return null;
     })
@@ -205,11 +207,14 @@ export class DocPilotRuntime {
       onExtraction: options.onExtraction || (() => {}),
       onRiskAnalysis: options.onRiskAnalysis || (() => {}),
       onDraftResponse: options.onDraftResponse || (() => {}),
-      requestConsent: options.requestConsent || null
+      requestConsent: options.requestConsent || null,
+      requestHitlApproval: options.requestHitlApproval || null,
+      onPortalAgentSubmit: options.onPortalAgentSubmit || null
     };
     this.peerLoader = null;
     this.lastRunResult = null;
     this.traces = [];
+    this.chatHistory = [];
   }
 
   emitTrace(event) {
@@ -308,7 +313,16 @@ export class DocPilotRuntime {
   }
 
   updateInferenceProfile(nextProfile) {
-    this.profile = saveInferenceProfile(nextProfile);
+    const merged = { ...this.profile, ...nextProfile };
+    if (nextProfile?.autoDetectProvider && merged.apiKey) {
+      const detected = detectProviderFromKey(merged.apiKey);
+      if (detected) {
+        merged.providerId = detected.providerId;
+        merged.baseUrl = detected.baseUrl;
+        merged.model = detected.model;
+      }
+    }
+    this.profile = saveInferenceProfile(merged);
     this.emitTrace({
       type: "inference_profile_updated",
       mode: this.profile.mode,
@@ -320,26 +334,224 @@ export class DocPilotRuntime {
 
   clearCredentials() {
     this.profile = clearInferenceCredentials();
+    this.chatHistory = [];
     this.emitTrace({ type: "credentials_cleared", mode: this.profile.mode });
     return this.profile;
   }
 
-  dispatchSiteAction(actionName, args = {}) {
+  normalizeActionPayload(actionName, args) {
+    if (!args || typeof args !== "object" || Array.isArray(args)) return args;
+    if (actionName === "populate_extraction_panel" && args.extracted && typeof args.extracted === "object") {
+      return { ...args, extracted: normalizeExtracted(args.extracted) };
+    }
+    if (actionName === "highlight_risk_clauses" && args.riskAnalysis && typeof args.riskAnalysis === "object") {
+      return { ...args, riskAnalysis: normalizeRiskAnalysis(args.riskAnalysis) };
+    }
+    if (actionName === "populate_draft_response" && args.draft && typeof args.draft === "object") {
+      return { ...args, draft: normalizeDraft(args.draft) };
+    }
+    return args;
+  }
+
+  async dispatchSiteAction(actionName, args = {}) {
     const action = getSiteAction(actionName);
     const check = validateActionArgs(action, args);
     if (!check.ok) {
       this.emitTrace({ type: "site_action_error", action: actionName, error: check.reason });
       throw new Error(check.reason);
     }
-    const result = action.handler(args, this.callbacks);
+    const normalizedArgs = this.normalizeActionPayload(action.name, args);
+    const result = await action.handler(normalizedArgs, this.callbacks);
     this.emitTrace({
       type: "site_action_dispatched",
-      action: actionName,
+      action: action.name,
       effect: action.effect,
-      status: "succeeded",
+      status: result?.status || "succeeded",
       summary: result
     });
     return result;
+  }
+
+  expandInstructions(rawInstructions) {
+    const strings = this.network?.commondefs?.replacement_strings || {};
+    let out = String(rawInstructions || "");
+    for (const [k, v] of Object.entries(strings)) {
+      out = out.split(`{${k}}`).join(String(v));
+    }
+    return out;
+  }
+
+  buildFrontAgentTools(frontSpec) {
+    const tools = [];
+    for (const action of SITE_ACTIONS) {
+      tools.push({
+        type: "function",
+        function: {
+          name: `website_${action.name}`,
+          description: action.purpose,
+          parameters: action.schema
+        }
+      });
+    }
+    for (const ref of frontSpec?.tools || []) {
+      if (typeof ref !== "string") continue;
+      const sub = this.getAgentSpec(ref);
+      if (sub && sub.function) {
+        tools.push({
+          type: "function",
+          function: {
+            name: sub.name,
+            description: sub.function.description,
+            parameters: sub.function.parameters || { type: "object", properties: {} }
+          }
+        });
+      }
+    }
+    return tools;
+  }
+
+  /**
+   * Execute an interactive conversational turn against the published front agent (`docpilot_orchestrator`),
+   * offering grounded `website_*` site actions and internal sub-agents via OpenAI tool-calling in BYOK mode,
+   * or running the deterministic 3-agent engine in Zero-Key Demo Mode.
+   */
+  async runChatTurn(userMessage) {
+    if (!this.network) {
+      await this.init();
+    }
+    const prompt = String(userMessage || "").trim();
+    if (!prompt) {
+      throw new Error("Enter a message or question for DocPilot Orchestrator.");
+    }
+
+    if (this.profile.mode !== "byok") {
+      this.chatHistory.push({ role: "user", content: prompt });
+      const activeDoc = await this.dispatchSiteAction("get_active_document", {});
+      const docText = (activeDoc?.document_text || "").trim() || prompt;
+      const res = await this.runPipeline({
+        documentText: docText,
+        targetLanguage: activeDoc?.target_language || "en",
+        responseTone: activeDoc?.response_tone || "formal_appeal",
+        updateDom: true
+      });
+      const replyText =
+        `Processed ${res.extracted.document_type} (${res.extracted.reference_numbers.join(", ")}) — ` +
+        `Risk: ${res.riskAnalysis.overall_severity} (${res.riskAnalysis.risk_score}/100). ` +
+        `Drafted "${res.draft.subject}" in ${(res.draft.language || "en").toUpperCase()}.`;
+      this.chatHistory.push({ role: "assistant", content: replyText });
+      return replyText;
+    }
+
+    const frontName = this.manifest?.networks?.[0]?.front_man || "docpilot_orchestrator";
+    const frontSpec = this.getAgentSpec(frontName) || this.network.tools[0];
+    const systemInstructions = this.expandInstructions(frontSpec.instructions);
+    const offeredTools = this.buildFrontAgentTools(frontSpec);
+    const maxSteps = Math.min(this.network.max_steps || 12, 10);
+    const timeoutMs = this.network.timeout_ms || 45000;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let activeAgent = frontName;
+
+    this.chatHistory.push({ role: "user", content: prompt });
+    this.callbacks.onAgentStatus(frontName, "running", "Running BYOK agent loop & tool calls...");
+    this.emitTrace({
+      type: "agent_chat_turn_start",
+      agent: frontName,
+      mode: "byok",
+      router: this.profile.baseUrl,
+      toolsOffered: offeredTools.length
+    });
+
+    try {
+      for (let step = 0; step < maxSteps; step += 1) {
+        activeAgent = frontName;
+        const messages = [{ role: "system", content: systemInstructions }, ...this.chatHistory];
+        const reply = await callByokChatWithTools({
+          profile: this.profile,
+          messages,
+          tools: offeredTools,
+          signal: controller.signal
+        });
+
+        if (!reply.toolCalls.length) {
+          const finalText = reply.text || "Completed.";
+          this.chatHistory.push({ role: "assistant", content: finalText });
+          this.callbacks.onAgentStatus(frontName, "done", `Replied (${step + 1} model request(s)).`);
+          this.emitTrace({ type: "agent_chat_turn_complete", agent: frontName, steps: step + 1 });
+          return finalText;
+        }
+
+        this.chatHistory.push({
+          role: "assistant",
+          content: reply.text || null,
+          tool_calls: reply.toolCalls.map((tc) => ({
+            id: tc.id,
+            type: "function",
+            function: {
+              name: tc.name,
+              arguments: tc.rawArguments || JSON.stringify(tc.args || {})
+            }
+          }))
+        });
+
+        for (const call of reply.toolCalls) {
+          let toolResultText;
+          const subAgent = this.getAgentSpec(call.name);
+          if (subAgent) {
+            activeAgent = subAgent.name;
+            this.callbacks.onAgentStatus(subAgent.name, "running", `Delegated from ${frontName}...`);
+            this.emitTrace({ type: "agent_delegate", from: frontName, to: subAgent.name });
+            try {
+              const subRes = await callByokChatWithTools({
+                profile: this.profile,
+                messages: [
+                  { role: "system", content: this.expandInstructions(subAgent.instructions) },
+                  { role: "user", content: JSON.stringify(call.args || {}) }
+                ],
+                tools: [],
+                signal: controller.signal
+              });
+              toolResultText = subRes.text || JSON.stringify({ status: "succeeded" });
+              this.callbacks.onAgentStatus(subAgent.name, "done", "Completed sub-agent delegation.");
+            } catch (subErr) {
+              this.callbacks.onAgentStatus(subAgent.name, "error", subErr.message);
+              toolResultText = `Error from tool: ${subErr.message}`;
+            }
+          } else {
+            try {
+              const actionResult = await this.dispatchSiteAction(call.name, call.args || {});
+              toolResultText = typeof actionResult === "string" ? actionResult : JSON.stringify(actionResult);
+            } catch (actErr) {
+              toolResultText = `Error from tool: ${actErr?.message || String(actErr)}`;
+            }
+          }
+
+          this.chatHistory.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: toolResultText
+          });
+        }
+      }
+
+      const limitMsg = `Completed bounded execution (${maxSteps} steps).`;
+      this.chatHistory.push({ role: "assistant", content: limitMsg });
+      this.callbacks.onAgentStatus(frontName, "done", limitMsg);
+      return limitMsg;
+    } catch (err) {
+      const message =
+        err?.name === "AbortError"
+          ? `Chat turn timed out after ${Math.round(timeoutMs / 1000)}s waiting for LLM router.`
+          : err?.message || String(err);
+      if (activeAgent && activeAgent !== frontName) {
+        this.callbacks.onAgentStatus(activeAgent, "error", message);
+      }
+      this.callbacks.onAgentStatus(frontName, "error", message);
+      this.emitTrace({ type: "agent_chat_error", agent: activeAgent, error: message });
+      throw err?.name === "AbortError" ? new Error(message) : err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -418,7 +630,7 @@ export class DocPilotRuntime {
 
       if (updateDom) {
         bumpStep("site_action:populate_extraction_panel");
-        this.dispatchSiteAction("populate_extraction_panel", { extracted });
+        await this.dispatchSiteAction("populate_extraction_panel", { extracted });
       }
 
       // Step 3: Risk & Clause Analyzer Agent
@@ -458,7 +670,7 @@ export class DocPilotRuntime {
 
       if (updateDom) {
         bumpStep("site_action:highlight_risk_clauses");
-        this.dispatchSiteAction("highlight_risk_clauses", { riskAnalysis });
+        await this.dispatchSiteAction("highlight_risk_clauses", { riskAnalysis });
       }
 
       // Step 4: Response Drafter Agent
@@ -499,7 +711,7 @@ export class DocPilotRuntime {
 
       if (updateDom) {
         bumpStep("site_action:populate_draft_response");
-        this.dispatchSiteAction("populate_draft_response", { draft });
+        await this.dispatchSiteAction("populate_draft_response", { draft });
       }
 
       const elapsedMs = Math.round(performance.now() - startedAt);
