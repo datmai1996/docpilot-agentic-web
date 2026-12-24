@@ -1,4 +1,4 @@
-import { extractDemoDates, selectDemoDeadline } from "./demo-deadlines.js";
+import { demoDeadlineStatus, demoLocalDate, extractDemoDates, selectDemoDeadline } from "./demo-deadlines.js";
 
 /**
  * DocPilot AI — Pluggable Inference Client (Demo Mode + BYOK OpenAI-Compatible)
@@ -441,77 +441,79 @@ export function runDemoExtractor(documentText) {
   };
 }
 
-export function runDemoRiskAnalyzer(documentText, extracted) {
+export function runDemoRiskAnalyzer(documentText, extracted, today = demoLocalDate()) {
   const lower = documentText.toLowerCase();
   const findings = [];
+  const category = detectDocumentCategory(documentText);
+  const excerpt = (pattern) => documentText.split(/\r?\n/).find((line) => pattern.test(line))?.trim() || "";
 
   if (/§\s*240|surcharge|late fee|penalty|1%\s*per\s*month|enforcement|säumniszuschlag/i.test(lower)) {
     findings.push({
       id: "risk-late-penalty",
       severity: "CRITICAL",
       title: "Automatic Late Payment Surcharge & Enforcement Risk",
-      clause_excerpt: "1% monthly late surcharge (§ 240 AO) and immediate collection enforcement if unpaid by deadline.",
-      impact: "Missing the payment or failing to request a stay of execution (Aussetzung der Vollziehung) triggers compounding monthly penalties even while an objection is pending."
+      clause_excerpt: excerpt(/§\s*240|surcharge|late fee|penalty|1%\s*per\s*month|enforcement|säumniszuschlag/i),
+      impact: "The notice refers to penalties or enforcement. Verify the amount, deadline and status; filing an objection or requesting a stay does not itself guarantee that penalties or collection stop."
     });
   }
 
-  if (/disconnection|shutoff|disconnect|suspend service|10\s*days/i.test(lower)) {
+  if (category === "utility_bill" && /disconnection|shutoff|disconnect|suspend service/i.test(lower)) {
     findings.push({
       id: "risk-disconnection",
       severity: "CRITICAL",
       title: "Imminent Utility Disconnection Threat",
-      clause_excerpt: "Service disconnection scheduled if retroactive estimated balance is not settled within 10 days.",
-      impact: "Disputing an estimated meter reading in writing before the 10-day cutoff legally pauses disconnection in most municipal utility codes."
+      clause_excerpt: excerpt(/disconnection|shutoff|disconnect|suspend service/i),
+      impact: "Check the stated disconnection date and contact the provider promptly. Do not assume a written dispute pauses service interruption; request written confirmation of any pause."
     });
   }
 
-  if (/out-of-network|pre-authorization|balance billing|denied|30\s*days/i.test(lower)) {
+  if (category === "insurance_denial" && /out-of-network|pre-authorization|balance billing|denied/i.test(lower)) {
     findings.push({
       id: "risk-insurance-denial",
       severity: "CRITICAL",
       title: "Emergency Care Denial & Balance-Billing Exposure",
-      clause_excerpt: "Claim denied due to missing pre-authorization for emergency room treatment; 30-day internal appeal window.",
-      impact: "Emergency stabilization generally cannot be denied solely for lacking prior authorization under prudent-layperson protections. Missing the 30-day appeal forfeits internal review rights."
+      clause_excerpt: excerpt(/out-of-network|pre-authorization|balance billing|denied/i),
+      impact: "Verify the denial reason and appeal procedure with the insurer. Check the stated appeal deadline, available protections and any exception; do not assume coverage or eligibility."
     });
   }
 
-  if (/auto-renew|automatically renew|silent renewal|60\s*days|18%|rent increase/i.test(lower)) {
+  if (category === "rental_contract" && /auto-renew|automatically renew|silent renewal|rent increase/i.test(lower)) {
     findings.push({
       id: "risk-lease-trap",
       severity: "HIGH",
       title: "Silent Auto-Renewal & Above-Cap Rent Increase",
-      clause_excerpt: "Lease automatically renews for 12 months at +18% rent unless written objection is received 60 days prior.",
-      impact: "Silence is treated as consent to an 18% hike plus an unitemized maintenance fee. Written objection must be delivered with proof of receipt before the 60-day cutoff."
+      clause_excerpt: excerpt(/auto-renew|automatically renew|silent renewal|rent increase/i),
+      impact: "Verify the renewal terms, rent change and stated opt-out process. Retain proof of delivery and check whether any exception is available if the date has passed."
     });
   }
 
-  if (/non-refundable|maintenance fee|administrative fee|waive/i.test(lower)) {
+  if (/non-refundable|maintenance fee|administrative fee|waiv(?:e|er)/i.test(lower)) {
     findings.push({
       id: "risk-hidden-fee",
       severity: "HIGH",
       title: "Hidden Non-Refundable Fee / Right Waiver",
-      clause_excerpt: "Non-refundable administrative/maintenance fee attached to renewal or settlement.",
-      impact: "Unitemized lump-sum fees are frequently unenforceable under tenant/consumer protection rules and should be challenged in writing."
+      clause_excerpt: excerpt(/non-refundable|maintenance fee|administrative fee|waiv(?:e|er)/i),
+      impact: "Verify any fee or waiver against the original terms and applicable rules. Request an itemization or clarification when needed."
     });
   }
 
-  if (/estimated|retroactive|audit|back-billing/i.test(lower)) {
+  if (category === "utility_bill" && /estimated|retroactive|audit|back-billing/i.test(lower) && /\b(?:consumption|meter(?:s|ing)?|kwh|electricity|water usage)\b/i.test(lower)) {
     findings.push({
       id: "risk-estimated-billing",
       severity: "HIGH",
       title: "Unverified Estimated Meter / Retroactive Assessment",
-      clause_excerpt: "Balance calculated from estimated consumption rather than a verified physical meter reading.",
-      impact: "You have the right to demand raw meter logs, calibration certificates, and an itemized recalculation before paying disputed portions."
+      clause_excerpt: excerpt(/estimated|retroactive|audit|back-billing/i),
+      impact: "Request the actual meter readings, calculation records and an itemized recalculation. Verify whether payment or a dispute changes the provider’s deadlines."
     });
   }
 
-  if (/einspruch|appeal|objection|1\s*month|within\s+\d+\s+days/i.test(lower)) {
+  if (/einspruch|appeal|objection|widerspruch/i.test(lower)) {
     findings.push({
       id: "risk-appeal-window",
       severity: "MEDIUM",
       title: "Strict Statutory Objection Window",
-      clause_excerpt: "Formal objection/appeal must be submitted in writing within the statutory window.",
-      impact: "Once the appeal deadline passes, the assessment becomes legally final (Bestandskraft) and far harder to overturn."
+      clause_excerpt: excerpt(/einspruch|appeal|objection|widerspruch/i),
+      impact: "Confirm the actual appeal deadline and procedure. If the date has passed, seek clarification on any available late review or extension rather than assuming an appeal is timely."
     });
   }
 
@@ -530,12 +532,17 @@ export function runDemoRiskAnalyzer(documentText, extracted) {
   const overallSeverity = hasCritical ? "CRITICAL" : hasHigh ? "HIGH" : "MEDIUM";
   const riskScore = hasCritical ? 88 : hasHigh ? 72 : 45;
 
+  const deadlines = extracted.deadlines || [];
+  const past = deadlines.filter((d) => demoDeadlineStatus(d.date, today) === "past");
+  const dueToday = deadlines.filter((d) => demoDeadlineStatus(d.date, today) === "today");
+  const upcoming = deadlines.filter((d) => demoDeadlineStatus(d.date, today) === "future");
   const recommendedActions = [
-    `Reference ${extracted.reference_numbers.join(", ")} in every written reply and send via tracked delivery or official portal.`,
-    hasCritical
-      ? "Submit written objection / stay request immediately BEFORE the primary deadline to freeze penalties or service interruption."
-      : "Submit written clarification and reserve all statutory rights before the stated cutoff date.",
-    "Attach supporting evidence (payment receipts, medical ER intake notes, or timestamped meter photos) and archive delivery confirmation."
+    `Reference ${extracted.reference_numbers.join(", ")} in every written reply and use the official contact channel.`,
+    ...past.map((d) => `Stated ${d.label}: ${d.date} has passed. Contact the issuer promptly to verify the current status and any available review or extension; do not assume a filing is timely.`),
+    ...dueToday.map((d) => `Stated ${d.label}: ${d.date} is today. Verify the exact cutoff and options immediately.`),
+    ...upcoming.map((d) => `Stated ${d.label}: ${d.date}. Verify the exact cutoff and act before it if applicable.`),
+    ...(!past.length && !dueToday.length && !upcoming.length ? ["Verify the applicable deadline in the original notice before taking action."] : []),
+    "Attach relevant supporting records and retain proof of delivery. Do not assume a dispute or request automatically suspends collection, penalties or other action."
   ];
 
   return {
@@ -546,16 +553,25 @@ export function runDemoRiskAnalyzer(documentText, extracted) {
   };
 }
 
-export function runDemoResponseDrafter(extracted, riskAnalysis, language = "en", tone = "formal_appeal") {
+export function runDemoResponseDrafter(extracted, riskAnalysis, language = "en", tone = "formal_appeal", today = demoLocalDate()) {
   const refStr = extracted.reference_numbers.join(", ");
   const amountStr = extracted.amounts_due[0]?.amount || "the stated amount";
   const deadline = selectDemoDeadline(extracted.deadlines || [], tone);
   const deadlineStr = deadline || ({ en: "verify in the original notice", de: "im Originalbescheid prüfen", fr: "à vérifier dans le document original", es: "verificar en el documento original", nl: "controleer in de oorspronkelijke kennisgeving" })[language] || "verify in the original notice";
+  const deadlineStatus = demoDeadlineStatus(deadline, today);
+  const lateNote = deadlineStatus === "past" ? ({
+    en: "The date stated in the notice appears to have passed. Please confirm whether a review, late submission or extension remains available and which procedure applies.",
+    de: "Die im Schreiben genannte Frist scheint abgelaufen zu sein. Bitte teilen Sie mir mit, ob eine nachträgliche Prüfung, eine verspätete Einreichung oder eine Fristverlängerung noch möglich ist und welches Verfahren gilt.",
+    fr: "L’échéance indiquée semble dépassée. Merci de préciser si un réexamen, un dépôt tardif ou une prolongation reste possible et selon quelle procédure.",
+    es: "La fecha indicada parece haber vencido. Les solicito que confirmen si aún es posible una revisión, una presentación tardía o una prórroga y qué procedimiento corresponde.",
+    nl: "De vermelde termijn lijkt verstreken. Wilt u bevestigen of herbeoordeling, een te late indiening of uitstel nog mogelijk is en welke procedure geldt?"
+  })[language] || "The stated date appears to have passed; please confirm the remaining review options." : "";
   const topRisks = riskAnalysis.findings.slice(0, 2).map((f) => `- ${f.title}: ${f.impact}`).join("\n");
 
   const templates = {
     en: {
       subject:
+        deadlineStatus === "past" ? `Request for Review Options After Stated Deadline — Ref: ${refStr}` :
         tone === "extension_request"
           ? `Formal Request for Payment Extension & Stay — Ref: ${refStr}`
           : tone === "clarification_inquiry"
@@ -563,21 +579,23 @@ export function runDemoResponseDrafter(extracted, riskAnalysis, language = "en",
           : `Formal Written Objection & Appeal — Ref: ${refStr}`,
       body: `To: ${extracted.sender}
 Reference: ${refStr}
-Date: ${new Date().toISOString().slice(0, 10)}
+Date: ${today}
 
 Dear Sir or Madam,
 
 I am writing formally regarding your ${extracted.document_type} referencing ${refStr} (amount stated: ${amountStr}; deadline: ${deadlineStr}).
 
 ${
-  tone === "extension_request"
+  deadlineStatus === "past"
+    ? "I respectfully request clarification of the available review procedure and any possible extension or stay. Please confirm whether and how I may submit a formal request."
+    : tone === "extension_request"
     ? "I hereby formally request a 30-day extension of the payment/response deadline and a temporary stay on any late surcharges or enforcement actions while the underlying assessment is reviewed."
     : tone === "clarification_inquiry"
     ? "Before settling any disputed balance, I formally request a complete itemized breakdown, supporting calculation records, and confirmation of the legal basis for the stated charges."
     : "I hereby submit a formal written objection and appeal against the above determination and request immediate suspension of any penalties, enforcement measures, or adverse actions pending review."
 }
 
-Key Grounds for Review:
+${lateNote ? lateNote + "\n\n" : ""}Key Grounds for Review:
 ${topRisks}
 
 Please confirm receipt of this correspondence in writing and provide your determination prior to taking any further action. I reserve all rights under applicable law.
@@ -590,6 +608,7 @@ Sincerely,
     },
     de: {
       subject:
+        deadlineStatus === "past" ? `Anfrage zur nachträglichen Prüfung — Az.: ${refStr}` :
         tone === "extension_request"
           ? `Antrag auf Fristverlängerung und Aussetzung der Vollziehung — Az.: ${refStr}`
           : tone === "clarification_inquiry"
@@ -597,21 +616,23 @@ Sincerely,
           : `Formeller Einspruch / Widerspruch gegen Bescheid — Az.: ${refStr}`,
       body: `An: ${extracted.sender}
 Aktenzeichen / Referenz: ${refStr}
-Datum: ${new Date().toISOString().slice(0, 10)}
+Datum: ${today}
 
 Sehr geehrte Damen und Herren,
 
 hiermit nehme ich formell Bezug auf Ihr Schreiben (${extracted.document_type}) mit dem Aktenzeichen ${refStr} (genannter Betrag: ${amountStr}; Frist: ${deadlineStr}).
 
 ${
-  tone === "extension_request"
+  deadlineStatus === "past"
+    ? "Ich bitte um Auskunft über die noch verfügbaren Prüfungsmöglichkeiten sowie eine mögliche Fristverlängerung oder Aussetzung der Vollziehung. Bitte bestätigen Sie, ob und wie ein formeller Antrag eingereicht werden kann."
+    : tone === "extension_request"
     ? "Ich beantrage hiermit eine Fristverlängerung von 30 Tagen sowie die Aussetzung der Vollziehung gemäß den geltenden Vorschriften, um die Berechnungsgrundlagen vollständig zu prüfen."
     : tone === "clarification_inquiry"
-    ? "Vor einer Begleichung strittiger Beträge bitte ich um eine nachvollziehbare, detaillierte Aufschlüsselung sowie um Übersendung der zugrundeliegenden Berechnungs- und Messnachweise."
-    : "Gegen den oben genannten Bescheid bzw. die Forderung lege ich hiermit fristgerecht formell Einspruch / Widerspruch ein und beantrage die Aussetzung der Vollziehung sowie den Verzicht auf Säumniszuschläge bis zur endgültigen Klärung."
+    ? "Vor einer Begleichung strittiger Beträge bitte ich um eine nachvollziehbare, detaillierte Aufschlüsselung sowie um Übersendung der zugrundeliegenden Berechnungsnachweise."
+    : "Gegen den oben genannten Bescheid bzw. die Forderung lege ich hiermit formell Einspruch / Widerspruch ein und beantrage die Aussetzung der Vollziehung sowie den Verzicht auf Säumniszuschläge bis zur endgültigen Klärung."
 }
 
-Wesentliche Prüfungsgründe:
+${lateNote ? lateNote + "\n\n" : ""}Wesentliche Prüfungsgründe:
 ${topRisks}
 
 Ich bitte um eine schriftliche Eingangsbestätigung sowie um einen rechtsmittelfähigen Bescheid. Alle weitergehenden Rechte bleiben ausdrücklich vorbehalten.
@@ -623,16 +644,16 @@ Mit freundlichen Grüßen
 [Ihre E-Mail-Adresse / Telefonnummer]`
     },
     fr: {
-      subject: `Recours Formel et Demande de Réexamen — Réf. : ${refStr}`,
+      subject: deadlineStatus === "past" ? `Demande de clarification des voies de recours — Réf. : ${refStr}` : `Recours Formel et Demande de Réexamen — Réf. : ${refStr}`,
       body: `À l'attention de : ${extracted.sender}
 Référence : ${refStr}
-Date : ${new Date().toISOString().slice(0, 10)}
+Date : ${today}
 
 Madame, Monsieur,
 
-Par la présente, je conteste formellement votre avis (${extracted.document_type}) portant la référence ${refStr} (montant indiqué : ${amountStr} ; échéance : ${deadlineStr}) et sollicite la suspension immédiate de toute pénalité ou mesure d'exécution pendant l'examen du dossier.
+Je fais référence à votre avis (${extracted.document_type}), référence ${refStr} (montant indiqué : ${amountStr} ; échéance : ${deadlineStr}). ${deadlineStatus === "past" ? "Je sollicite des précisions sur les possibilités de réexamen et la procédure applicable." : "Je conteste cet avis et sollicite la suspension de toute pénalité ou mesure d’exécution pendant son examen."}
 
-Motifs principaux :
+${lateNote ? lateNote + "\n\n" : ""}Motifs principaux :
 ${topRisks}
 
 Je vous prie d'accuser réception de ce courrier par écrit et de me transmettre un décompte détaillé avant toute démarche supplémentaire.
@@ -644,16 +665,16 @@ Veuillez agréer, Madame, Monsieur, l'expression de mes salutations distinguées
 [Votre E-mail / Téléphone]`
     },
     es: {
-      subject: `Reclamación Formal y Solicitud de Revisión — Ref.: ${refStr}`,
+      subject: deadlineStatus === "past" ? `Consulta sobre las vías de revisión — Ref.: ${refStr}` : `Reclamación Formal y Solicitud de Revisión — Ref.: ${refStr}`,
       body: `A la atención de: ${extracted.sender}
 Referencia: ${refStr}
-Fecha: ${new Date().toISOString().slice(0, 10)}
+Fecha: ${today}
 
 Estimados señores:
 
-Por medio de la presente presento reclamación formal respecto a su notificación (${extracted.document_type}) con referencia ${refStr} (importe: ${amountStr}; fecha límite: ${deadlineStr}), solicitando la suspensión cautelar de cualquier recargo o medida de ejecución mientras se revisa el expediente.
+Me refiero a su notificación (${extracted.document_type}) con referencia ${refStr} (importe: ${amountStr}; fecha límite: ${deadlineStr}). ${deadlineStatus === "past" ? "Solicito información sobre las vías de revisión disponibles y el procedimiento aplicable." : "Presento una reclamación y solicito la suspensión cautelar de los recargos o medidas de ejecución durante la revisión."}
 
-Fundamentos principales:
+${lateNote ? lateNote + "\n\n" : ""}Fundamentos principales:
 ${topRisks}
 
 Les ruego confirmen por escrito la recepción de esta solicitud y remitan el desglose completo correspondiente.
@@ -665,19 +686,19 @@ Atentamente,
 [Su Correo Electrónico / Teléfono]`
     },
     nl: {
-      subject: `Formeel Bezwaar en Verzoek tot Herbeoordeling — Ref.: ${refStr}`,
+      subject: deadlineStatus === "past" ? `Vraag over mogelijkheden tot herbeoordeling — Ref.: ${refStr}` : `Formeel Bezwaar en Verzoek tot Herbeoordeling — Ref.: ${refStr}`,
       body: `Aan: ${extracted.sender}
 Referentie: ${refStr}
-Datum: ${new Date().toISOString().slice(0, 10)}
+Datum: ${today}
 
 Geachte heer/mevrouw,
 
-Hierbij maak ik formeel bezwaar tegen uw kennisgeving (${extracted.document_type}) met referentie ${refStr} (bedrag: ${amountStr}; uiterste datum: ${deadlineStr}) en verzoek ik om opschorting van eventuele boetes of incassomaatregelen gedurende de behandeling.
+Ik verwijs naar uw kennisgeving (${extracted.document_type}) met referentie ${refStr} (bedrag: ${amountStr}; uiterste datum: ${deadlineStr}). ${deadlineStatus === "past" ? "Ik verzoek om informatie over de beschikbare herbeoordelingsmogelijkheden en de toepasselijke procedure." : "Ik maak bezwaar tegen deze kennisgeving en verzoek om opschorting van eventuele boetes of incassomaatregelen gedurende de behandeling."}
 
-Belangrijkste bezwaargronden:
+${lateNote ? lateNote + "\n\n" : ""}Belangrijkste bezwaargronden:
 ${topRisks}
 
-Ik verzoek u vriendelijk de ontvangst van dit bezwaar schriftelijk te bevestigen.
+Ik verzoek u vriendelijk de ontvangst van deze brief schriftelijk te bevestigen.
 
 Met vriendelijke groet,
 
@@ -697,7 +718,11 @@ Met vriendelijke groet,
     checklist: [
       "Replace all [bracketed] placeholders with your personal details.",
       `Verify reference ID (${refStr}) matches the original notice header.`,
-      deadline
+      deadlineStatus === "past"
+        ? `The stated date ${deadline} has passed. Verify the original notice and ask the issuer about available late review or extension before submitting; do not claim timely filing.`
+        : deadlineStatus === "today"
+        ? `The stated date ${deadline} is today. Confirm the exact cutoff and procedure immediately.`
+        : deadlineStatus === "future"
         ? `Verify ${deadline} on the original notice and submit by the applicable cutoff via the official portal or tracked mail.`
         : "Verify the applicable deadline in the original notice before submitting; the demo did not identify one for this response.",
       "Keep a PDF copy and timestamped proof of submission."

@@ -92,3 +92,49 @@ test("zero-key pipeline populates extraction and draft panels with the corrected
     globalThis.fetch = originalFetch;
   }
 });
+
+test("risk analyzer isolates tax estimates from utility meter evidence", () => {
+  const tax = SAMPLE_DOCUMENTS.find(d => d.id === "de-tax");
+  const fields = runDemoExtractor(tax.text);
+  const risk = runDemoRiskAnalyzer(tax.text, fields, "2026-12-24");
+  assert.equal(fields.category, "tax_notice");
+  assert.deepEqual(risk.findings.map(f => f.id), ["risk-late-penalty", "risk-appeal-window"]);
+  assert.doesNotMatch(JSON.stringify(risk), /meter|kWh|freeze penalties/i);
+  assert.ok(risk.recommended_actions.some(x => /2026-12-04 has passed/.test(x)));
+  assert.ok(risk.recommended_actions.some(x => /2026-12-20 has passed/.test(x)));
+  const utility = SAMPLE_DOCUMENTS.find(d => d.id === "utility-audit");
+  const utilRisk = runDemoRiskAnalyzer(utility.text, runDemoExtractor(utility.text), "2026-11-25");
+  assert.ok(utilRisk.findings.some(f => f.id === "risk-estimated-billing"));
+  assert.ok(utilRisk.findings.some(f => f.id === "risk-disconnection"));
+});
+
+test("date-aware drafts never assert timely filing and mark past dates across all supported languages", () => {
+  const tax = SAMPLE_DOCUMENTS.find(d => d.id === "de-tax");
+  const fields = runDemoExtractor(tax.text);
+  const risk = runDemoRiskAnalyzer(tax.text, fields, "2026-12-24");
+  const markers = { en: /appears to have passed/, de: /scheint abgelaufen/, fr: /semble dépassée/, es: /parece haber vencido/, nl: /lijkt verstreken/ };
+  for (const [language, marker] of Object.entries(markers)) {
+    const draft = runDemoResponseDrafter(fields, risk, language, "formal_appeal", "2026-12-24");
+    assert.match(draft.body, marker);
+    assert.doesNotMatch(draft.body, /fristgerecht|meter logs|meter reading/i);
+    assert.ok(draft.checklist.some(x => /2026-12-20 has passed/.test(x)));
+  }
+  const german = runDemoResponseDrafter(fields, risk, "de", "formal_appeal", "2026-12-24");
+  assert.match(german.subject, /nachträglichen Prüfung/);
+  assert.doesNotMatch(german.body, /lege ich hiermit.*Einspruch/);
+});
+
+test("past, today, future and unknown deadlines are distinguished without calculating statutory cutoffs", async () => {
+  const { demoDeadlineStatus } = await import("../runtime/demo-deadlines.js");
+  assert.equal(demoDeadlineStatus("20.12.2026", "2026-12-24"), "past");
+  assert.equal(demoDeadlineStatus("December 24, 2026", "2026-12-24"), "today");
+  assert.equal(demoDeadlineStatus("2026-12-25", "2026-12-24"), "future");
+  assert.equal(demoDeadlineStatus("2026-02-31", "2026-12-24"), "unknown");
+  assert.equal(demoDeadlineStatus(null, "2026-12-24"), "unknown");
+  assert.equal(demoDeadlineStatus("January 2026", "2026-12-24"), "unknown");
+  const fields = runDemoExtractor("Appeal Deadline: 2026-12-24");
+  const risk = runDemoRiskAnalyzer("Appeal Deadline: 2026-12-24", fields, "2026-12-24");
+  const draft = runDemoResponseDrafter(fields, risk, "en", "formal_appeal", "2026-12-24");
+  assert.ok(draft.checklist.some(x => /is today/.test(x)));
+  assert.doesNotMatch(draft.body, /appears to have passed/);
+});

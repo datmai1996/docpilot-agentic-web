@@ -25,6 +25,7 @@ function kindIn(text) {
 // ISO keys are used only for validation, sorting and deduplication; retain the
 // source notation in the display and never calculate a date from a relative rule.
 function dateKey(value) {
+  if (typeof value !== "string" || !(value.match(DATE) || []).includes(value)) return null;
   let key = value;
   const dot = value.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
   if (dot) key = `${dot[3]}-${dot[2].padStart(2, "0")}-${dot[1].padStart(2, "0")}`;
@@ -102,4 +103,17 @@ export function selectDemoDeadline(deadlines, tone) {
   // An unspecified deadline can be shown if it is the only one, but don't
   // substitute a payment deadline for an appeal or vice versa.
   return deadlines.length === 1 && deadlines[0].kind === "response" ? deadlines[0].date : null;
+}
+
+// Compare calendar days, not instants. No statutory deadline is inferred.
+export function demoLocalDate(now = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export function demoDeadlineStatus(date, today = demoLocalDate()) {
+  const key = typeof date === "string" ? dateKey(date) : null;
+  const current = typeof today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(today) ? dateKey(today) : null;
+  if (!key || !current) return "unknown";
+  return key < current ? "past" : key === current ? "today" : "future";
 }
